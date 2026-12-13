@@ -51,7 +51,7 @@ residuals_for <- function(name, active) {
         ))
     }
     z <- as.matrix(data[others])
-    list(x = ols_residuals(data[[name]], z), y = ols_residuals(data$y, z))
+    list(x = get_ols_res(data[[name]], z), y = get_ols_res(data$y, z))
 }
 
 active <- predictors
@@ -111,6 +111,26 @@ latex_p_value_table <- function(p_values, first_quartiles) {
     )
     cat(lines, sep = "\n")
 }
+
+# Stops if any predictor's quartile differs from gridded_chi_squared() in bsc_backup.
+check_quartiles_match_reference <- function(first_quartiles, active) {
+    for (name in active) {
+        r <- residuals_for(name, active)
+        set.seed(seed)
+        reference <- gridded_chi_squared(
+            r$x,
+            r$y,
+            K = max(k_values),
+            verbose = FALSE
+        )
+        stopifnot(isTRUE(all.equal(
+            unname(first_quartiles[[name]]),
+            unname(reference)
+        )))
+    }
+    invisible(TRUE)
+}
+
 repeat {
     step <- step + 1
     cat(sprintf("\n=== Step %d: active = {%s} ===\n", step, toString(active)))
@@ -138,20 +158,7 @@ repeat {
     latex_p_value_table(p_values, first_quartiles)
     cat("\n")
     # The quartile must match gridded_chi_squared() from bsc_backup.
-    for (name in active) {
-        r <- residuals_for(name, active)
-        set.seed(seed)
-        reference <- gridded_chi_squared(
-            r$x,
-            r$y,
-            K = max(k_values),
-            verbose = FALSE
-        )
-        stopifnot(isTRUE(all.equal(
-            unname(first_quartiles[[name]]),
-            unname(reference)
-        )))
-    }
+    check_quartiles_match_reference(first_quartiles, active)
     cat("Assertion passed: quartiles match gridded_chi_squared().\n")
 
     # Drop the predictor with the largest quartile p-value if it is not significant.

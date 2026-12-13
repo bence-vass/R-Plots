@@ -1,9 +1,5 @@
 library(latex2exp)
-
-# Residuals of target after a first-order OLS fit on x.
-ols_residuals <- function(target, x) {
-    as.vector(resid(lm(target ~ x)))
-}
+source("bsc_backup/methods/utils.R")
 
 generate_gridded_chi_data <- function(n = 100, seed = 42) {
     set.seed(seed)
@@ -16,8 +12,8 @@ generate_gridded_chi_data <- function(n = 100, seed = 42) {
 # Plotting only runs when the file is executed directly, not when sourced.
 if (sys.nframe() == 0) {
     data <- generate_gridded_chi_data()
-    e12 <- ols_residuals(data$x1, data$x2)
-    ey2 <- ols_residuals(data$y, data$x2)
+    e12 <- get_ols_res(data$x1, data$x2)
+    ey2 <- get_ols_res(data$y, data$x2)
 
     # Grid cuts span the data range; axes keep R's default padding around it.
     x_lim <- range(e12)
