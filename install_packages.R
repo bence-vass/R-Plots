@@ -14,6 +14,7 @@ packages <- c(
     "jsonlite",
     "rmarkdown",
     "knitr",
+    "mlbench",
     "languageserver"
 )
 

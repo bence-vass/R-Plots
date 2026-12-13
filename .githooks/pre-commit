@@ -1,0 +1,13 @@
+#!/bin/sh
+# Format staged R files with Air and re-stage them.
+if ! command -v air >/dev/null 2>&1; then
+  echo "pre-commit: 'air' not found; install from https://posit-dev.github.io/air/" >&2
+  exit 1
+fi
+
+files=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\.[Rr]$')
+[ -z "$files" ] && exit 0
+
+echo "$files" | while IFS= read -r f; do
+  air format "$f" && git add "$f"
+done
