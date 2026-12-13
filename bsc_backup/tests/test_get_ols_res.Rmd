@@ -1,0 +1,185 @@
+---
+title: "test_get_ols_res"
+output: html_document
+---
+
+```{r}
+source("../methods/utils.R")
+```
+
+# Linear OLS
+
+```{r}
+n <- 100
+
+x1 <- rnorm(n, mean = 50, sd = 10)
+x2 <- rnorm(n, mean = 30, sd = 5)
+y  <- 3 * x1 - 1.5 * x2 + rnorm(n, sd = 2)
+
+df_predictors <- data.frame(x1 = x1, x2 = x2)
+
+res_linear <- get_ols_res(target = y, predictors_df = df_predictors, ols_order = 1)
+
+summary(res_linear)
+stopifnot(mean(res_linear) < 1e-10)
+```
+
+# Polynomial OLS
+
+```{r}
+n <- 100
+
+# quadratic poly
+x <- runif(n, min = -5, max = 5)
+y <- 5 * x + 8 * (x^2) + rnorm(n)
+
+plot(x,y)
+
+df_poly_predictors <- data.frame(x1 = x)
+
+# fit model with different orders
+res_order1 <- get_ols_res(target = y, predictors_df = df_poly_predictors, ols_order = 1)
+res_order2 <- get_ols_res(target = y, predictors_df = df_poly_predictors, ols_order = 2)
+res_order3 <- get_ols_res(target = y, predictors_df = df_poly_predictors, ols_order = 3)
+
+# separation checks
+
+# Degree 2 must outperform Degree 1 (Underfitting check: lower residual standard error)
+stopifnot(sd(res_order2) < sd(res_order1))
+
+# Degree 3 should match Degree 2 closely (True process is degree 2; higher order shouldn't degrade fit significantly)
+stopifnot(all.equal(res_order2, res_order3, tolerance = 1e-1))
+
+# Correct model verification against base lm()
+stopifnot(abs(mean(res_order2)) < 1e-10)
+
+expected_lm <- lm(y ~ x + I(x^2))
+expected_res <- unname(residuals(expected_lm))
+
+stopifnot(all.equal(unname(res_order2), expected_res, tolerance = 1e-7))
+```
+
+# Frisch-Waugh-Lovell (FWL) Theorem Test
+
+```{r}
+n <- 100
+
+# Generate correlated predictors and target
+x2 <- rnorm(n, mean = 10, sd = 2)
+x1 <- 0.7 * x2 + rnorm(n, sd = 1)
+y  <- 5 + 2.5 * x1 - 1.2 * x2 + rnorm(n, sd = 1)
+
+# Full Multiple OLS (Benchmark)
+full_lm <- lm(y ~ x1 + x2)
+beta1_full <- unname(coef(full_lm)["x1"])
+
+# FWL Step 1: Residuals of y regressed on x2
+res_y_given_x2 <- get_ols_res(target = y, predictors_df = data.frame(x2 = x2), ols_order = 1)
+
+# FWL Step 2: Residuals of x1 regressed on x2
+res_x1_given_x2 <- get_ols_res(target = x1, predictors_df = data.frame(x2 = x2), ols_order = 1)
+
+# FWL Step 3: Regress residual of y on residual of x1
+fwl_lm <- lm(res_y_given_x2 ~ res_x1_given_x2 - 1)
+beta1_fwl <- unname(coef(fwl_lm)["res_x1_given_x2"])
+
+# Check equality of beta1 from standard OLS vs FWL
+stopifnot(all.equal(beta1_full, beta1_fwl, tolerance = 1e-7))
+
+# Check equality of beta1 from function
+stopifnot(all.equal(2.5, beta1_fwl, tolerance = 0.05))
+
+
+```
+
+```{r}
+source("../plots/scatter.R")
+```
+
+```{r}
+n <- 100
+
+# 1. Generate independent predictors (Cov(x1, x2) = 0)
+x1 <- rnorm(n, mean = 50, sd = 10)
+x2 <- rnorm(n, mean = 30, sd = 5) 
+y  <- 5 + 2.5 * x1 - 1.2 * x2 + rnorm(n, sd = 1)
+
+# 2. Get FWL residuals
+res_y_given_x2  <- get_ols_res(target = y, predictors_df = data.frame(x2 = x2), ols_order = 1)
+res_x1_given_x2 <- get_ols_res(target = x1, predictors_df = data.frame(x2 = x2), ols_order = 1)
+
+# 3. Generate side-by-side plots
+p1 <- plot_scatter_lm(x1, y, 
+                      xlab = "x1", ylab = "y", 
+                      title = "Bivariate: y vs x1")
+
+p2 <- plot_scatter_lm(res_x1_given_x2, res_y_given_x2, 
+                      xlab = "Residuals x1 ~ x2", 
+                      ylab = "Residuals y ~ x2", 
+                      title = "FWL Partialed")
+
+# Display equal slopes via patchwork
+p1 + p2
+```
+
+```{r}
+
+# --- 1. Quadratic DGP ---
+x1_quad <- runif(n, -3, 3)
+x2_quad <- runif(n, -3, 3)
+y_quad  <- 2 * (x1_quad^2) + 1.5 * x2_quad + rnorm(n, sd = 1)
+
+res_y_1  <- get_ols_res(target = y_quad, predictors_df = data.frame(x2 = x2_quad), ols_order = 1)
+res_x1_1 <- get_ols_res(target = x1_quad, predictors_df = data.frame(x2 = x2_quad), ols_order = 1)
+p1 <- plot_scatter_lm(res_x1_1, res_y_1, xlab = "res(x1 | x2)", ylab = "res(y | x2)", title = "1. Quadratic FWL Residuals")
+
+# --- 2. Cubic DGP ---
+x1_cub <- runif(n, -2, 2)
+x2_cub <- runif(n, -2, 2)
+y_cub  <- 0.8 * (x1_cub^3) + 1.5 * x2_cub + rnorm(n, sd = 1)
+
+res_y_2  <- get_ols_res(target = y_cub, predictors_df = data.frame(x2 = x2_cub), ols_order = 1)
+res_x1_2 <- get_ols_res(target = x1_cub, predictors_df = data.frame(x2 = x2_cub), ols_order = 1)
+p2 <- plot_scatter_lm(res_x1_2, res_y_2, xlab = "res(x1 | x2)", ylab = "res(y | x2)", title = "2. Cubic FWL Residuals")
+
+# --- 3. Logarithmic DGP ---
+x1_log <- runif(n, 0.5, 10)
+x2_log <- runif(n, -3, 3)
+y_log  <- 3 * log(x1_log) + 1.5 * x2_log + rnorm(n, sd = 0.5)
+
+res_y_3  <- get_ols_res(target = y_log, predictors_df = data.frame(x2 = x2_log), ols_order = 1)
+res_x1_3 <- get_ols_res(target = x1_log, predictors_df = data.frame(x2 = x2_log), ols_order = 1)
+p3 <- plot_scatter_lm(res_x1_3, res_y_3, xlab = "res(x1 | x2)", ylab = "res(y | x2)", title = "3. Logarithmic FWL Residuals")
+
+# --- 4. Exponential DGP ---
+x1_exp <- runif(n, 0, 3)
+x2_exp <- runif(n, -3, 3)
+y_exp  <- exp(1.2 * x1_exp) + 1.5 * x2_exp + rnorm(n, sd = 2)
+
+res_y_4  <- get_ols_res(target = y_exp, predictors_df = data.frame(x2 = x2_exp), ols_order = 1)
+res_x1_4 <- get_ols_res(target = x1_exp, predictors_df = data.frame(x2 = x2_exp), ols_order = 1)
+p4 <- plot_scatter_lm(res_x1_4, res_y_4, xlab = "res(x1 | x2)", ylab = "res(y | x2)", title = "4. Exponential FWL Residuals")
+
+# --- 5. Interaction DGP ---
+x1_int <- runif(n, -2, 2)
+x2_int <- runif(n, -2, 2)
+y_int  <- 2 * (x1_int * x2_int) + 1.5 * x2_int + rnorm(n, sd = 0.5)
+
+res_y_5  <- get_ols_res(target = y_int, predictors_df = data.frame(x2 = x2_int), ols_order = 1)
+res_x1_5 <- get_ols_res(target = x1_int, predictors_df = data.frame(x2 = x2_int), ols_order = 1)
+p5 <- plot_scatter_lm(res_x1_5, res_y_5, xlab = "res(x1 | x2)", ylab = "res(y | x2)", title = "5. Interaction FWL Residuals")
+
+# --- 6. Independent DGP (y independent of x1) ---
+x1_ind <- runif(n, -3, 3)
+x2_ind <- runif(n, -3, 3)
+y_ind  <- 1.5 * x2_ind + rnorm(n, sd = 1)
+
+res_y_6  <- get_ols_res(target = y_ind, predictors_df = data.frame(x2 = x2_ind), ols_order = 1)
+res_x1_6 <- get_ols_res(target = x1_ind, predictors_df = data.frame(x2 = x2_ind), ols_order = 1)
+p6 <- plot_scatter_lm(res_x1_6, res_y_6, xlab = "res(x1 | x2)", ylab = "res(y | x2)", title = "6. Independent (y perp x1) FWL Residuals")
+
+# Arrange in a 3x2 grid
+(p1 | p2) /
+(p3 | p4) /
+(p5 | p6)
+```

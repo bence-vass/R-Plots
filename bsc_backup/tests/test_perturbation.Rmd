@@ -1,0 +1,220 @@
+---
+title: "test_"
+output: html_document
+---
+
+```{r}
+source("../methods/perturbation.R")
+source("../methods/robustness.R")
+source("../methods/eval.R")
+
+source("../plots/robustness.R")
+source("../plots/scatter.R")
+```
+
+```{r}
+SAMPLE_SIZE = 50
+
+# Sample feature matrix (100 rows, 5 columns)
+X_true <- matrix(rnorm(SAMPLE_SIZE * 5), nrow = SAMPLE_SIZE, ncol = 5)
+
+# Inject 5% outliers with strength 10
+res_corrupted <- add_outliers(X_true, fraction = 0.05, strength = 10)
+X_corrupted <- res_corrupted$X_noisy
+X_diff <- X_corrupted - X_true
+shared_limits <- range(c(X_true, X_corrupted), na.rm = TRUE)
+
+```
+
+```{r}
+
+# Generate individual heatmaps with a shared color scale range
+p_clean <- plot_heatmap(X_true, title = "Clean Data", fill_limits = shared_limits)
+p_noisy <- plot_heatmap(X_corrupted, title = "Noisy Data", fill_limits = shared_limits)
+p_diff  <- plot_heatmap(X_diff, title = "Difference", fill_limits = shared_limits)
+
+# Combine plots and collect legends into a single unified scale
+(p_clean | p_noisy | p_diff) + plot_layout(guides = "collect")
+```
+
+```{r}
+# 1. Identify noisy cells and calculate cell-wise percentage
+is_noisy_cell <- abs(X_diff) > 0
+pct_cells     <- (sum(is_noisy_cell) / length(is_noisy_cell)) * 100
+
+# 2. Identify noisy rows and calculate row-wise percentage
+is_noisy_row <- rowSums(is_noisy_cell) > 0
+pct_rows     <- (sum(is_noisy_row) / length(is_noisy_row)) * 100
+
+# Expand 1D row logical vector into a matrix matching X_orig dimensions
+row_matrix <- matrix(is_noisy_row, nrow = nrow(X_true), ncol = ncol(X_true))
+colnames(row_matrix) <- colnames(X_true)
+
+# 3. Render Cell-Wise Contamination Heatmap using existing plot_heatmap()
+p_cells <- plot_heatmap(
+  mat = is_noisy_cell * 1,          # Convert TRUE/FALSE to 1/0
+  title = "Contaminated Cells",
+  fill_limits = c(0, 1),
+  low_color = "white",
+  high_color = "black"
+) + 
+  labs(y = "Observation", caption = sprintf("Cell-Wise Contamination: %.1f%%", pct_cells)) +
+  theme(
+    legend.position = "none",
+    plot.caption = element_text(hjust = 0.5, size = 11, face = "bold")
+  )
+
+# 4. Render Row-Wise Contamination Heatmap using existing plot_heatmap()
+p_rows <- plot_heatmap(
+  mat = row_matrix * 1,             # Convert TRUE/FALSE to 1/0
+  title = "Contaminated Rows",
+  fill_limits = c(0, 1),
+  low_color = "white",
+  high_color = "black"
+) + 
+  labs(y = "", caption = sprintf("Row-Wise Contamination: %.1f%%", pct_rows)) +
+  theme(
+    legend.position = "none",
+    plot.caption = element_text(hjust = 0.5, size = 11, face = "bold")
+  )
+
+# 5. Combine side-by-side
+p_cells + p_rows
+```
+
+```{r}
+
+res_imputed = DDC(X_corrupted)
+
+
+X_imputed = res_imputed$Ximp
+
+predicted_corrupted_cells = res_imputed$indcells
+true_corrupted_cells = res_corrupted$outlier_indices
+
+# 1. Run evaluation
+res <- evaluate_imputation_and_detection(
+  X_orig            = X_true,
+  X_corrupted       = X_corrupted,
+  X_cleaned         = X_imputed,
+  outlier_indices   = true_corrupted_cells,
+  predicted_indices = predicted_corrupted_cells
+)
+
+# 2. Inspect Truth Table and MSE
+print(res$metrics$truth_table)
+
+cat(sprintf("Precision : %.2f%%\n", res$metrics$Precision_pct))
+cat(sprintf("Recall    : %.2f%%\n", res$metrics$TPR_pct))
+cat(sprintf("F1-Score  : %.4f\n\n", res$metrics$F1_score))
+
+cat(sprintf("Baseline Noise MSE     : %.4f\n", res$mse$corrupted_baseline_mse))
+cat(sprintf("Imputed Overall MSE     : %.4f\n", res$mse$cleaned_overall_mse))
+cat(sprintf("Imputed Outliers MSE    : %.4f\n", res$mse$cleaned_outliers_mse))
+
+
+
+```
+
+```{r, fig.width=14, fig.height=12,}
+
+# 1. Define high-visibility theme with explicit ggplot2::margin namespace
+large_plot_theme <- theme(
+  plot.title        = element_text(size = 16, face = "bold", margin = ggplot2::margin(b = 10)),
+  axis.title        = element_text(size = 13, face = "bold"),
+  axis.text.x       = element_text(size = 11, angle = 45, hjust = 1, face = "bold"),
+  axis.text.y       = element_blank(),
+  axis.ticks.y      = element_blank(),
+  legend.title      = element_text(size = 12, face = "bold"),
+  legend.text       = element_text(size = 11),
+  legend.key.height = unit(1.5, "cm"),
+  legend.key.width  = unit(0.6, "cm"),
+  plot.margin       = ggplot2::margin(10, 10, 10, 10)
+)
+
+# 2. Shared scale limits & difference calculation
+data_limits <- range(c(X_true, X_corrupted, X_imputed), na.rm = TRUE)
+X_diff      <- abs(X_true - X_imputed)
+
+# 3. Build heatmaps
+p1_orig <- plot_heatmap(X_true, title = "1. Original Data (X_true)", fill_limits = data_limits) + large_plot_theme
+p2_corr <- plot_heatmap(X_corrupted, title = "2. Corrupted Data (X_corrupted)", fill_limits = data_limits) + large_plot_theme
+p3_imp  <- plot_heatmap(X_imputed, title = "3. Imputed Data (X_imputed)", fill_limits = data_limits) + large_plot_theme
+
+p4_diff <- plot_heatmap(
+  X_diff, 
+  title = "4. Absolute Error (|X_true - X_imputed|)",
+  fill_limits = data_limits,
+) + large_plot_theme
+
+# 4. Combine into a 2x2 grid and render at full width
+(p1_orig + p2_corr) / (p3_imp + p4_diff) + 
+  plot_layout(guides = "collect")
+```
+
+```{r}
+
+source("../plots/scatter.R")
+
+# Calculate Y = sum(X_i) row-wise for each dataset
+y_true      <- rowSums(X_true)
+y_corrupted <- rowSums(X_corrupted)
+y_imputed   <- rowSums(X_imputed)
+
+col_idx <- 3  # Change to any column index you want to inspect
+
+
+# 1. Compute shared global axis ranges across all datasets
+x_limits <- range(c(X_true[, col_idx], X_corrupted[, col_idx], X_imputed[, col_idx]), na.rm = TRUE)
+y_limits <- range(c(y_true, y_corrupted, y_imputed), na.rm = TRUE)
+
+# 2. Compute unified top-left annotation position from shared limits
+annotation_pos <- c(
+  x_limits[1] + 0.03 * (x_limits[2] - x_limits[1]),  # 3% inward from left
+  y_limits[2] - 0.03 * (y_limits[2] - y_limits[1])   # 3% down from top
+)
+
+# 3. Create plots with shared limits passed directly
+p_true <- plot_scatter_lm(
+  x     = X_true[, col_idx], 
+  y     = y_true, 
+  xlab  = paste0("$X_", col_idx, "$"), 
+  ylab  = "$Y$", 
+  title = "Original Data", 
+  c     = "green",
+  pos   = annotation_pos,
+  xlim  = x_limits,
+  ylim  = y_limits
+)
+
+p_corrupted <- plot_scatter_lm(
+  x     = X_corrupted[, col_idx], 
+  y     = y_corrupted, 
+  xlab  = paste0("$X_", col_idx, "$"), 
+  ylab  = "$Y$", 
+  title = "Corrupted Data", 
+  c     = "red",
+  pos   = annotation_pos,
+  xlim  = x_limits,
+  ylim  = y_limits
+)
+
+p_imputed <- plot_scatter_lm(
+  x     = X_imputed[, col_idx], 
+  y     = y_imputed, 
+  xlab  = paste0("$X_", col_idx, "$"), 
+  ylab  = "$Y$", 
+  title = "Imputed Data", 
+  c     = "blue",
+  pos   = annotation_pos,
+  xlim  = x_limits,
+  ylim  = y_limits
+)
+
+# 4. Combine side-by-side grid
+p_true | p_imputed | p_corrupted
+```
+
+```{r}
+
+```

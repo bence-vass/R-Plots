@@ -1,0 +1,564 @@
+---
+title: "residue_tranf"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r}
+source("./plots/scatter.R")
+source("./methods/utils.R")
+source("./methods/perturbation.R")
+source("./methods/gridded_chi_squared.R")
+source("./simulations/chi2_robustness.R")
+source("./plots/robustness.R")
+```
+
+```{r}
+
+
+
+library(ggplot2)
+library(patchwork)
+library(dplyr)
+
+# 2. HELPER TO CLASSIFY POINT TYPES
+add_outlier_category <- function(data, x1_out_idx, x2_out_idx) {
+  data %>%
+    mutate(
+      is_x1_outlier = id %in% x1_out_idx,
+      is_x2_outlier = id %in% x2_out_idx,
+      point_type = case_when(
+        is_x1_outlier & is_x2_outlier ~ "Both Outlier",
+        is_x1_outlier & !is_x2_outlier ~ "x1 Outlier",
+        !is_x1_outlier & is_x2_outlier ~ "x2 Outlier",
+        TRUE                          ~ "Clean"
+      ),
+      point_type = factor(point_type, levels = c("Clean", "x1 Outlier", "x2 Outlier", "Both Outlier"))
+    )
+}
+
+
+# 4. PLOTTING FUNCTION
+plot_scatter_lm <- function(data, x_col, y_col, title, xlab, ylab) {
+  data[[y_col]] <- as.numeric(data[[y_col]])
+  data[[x_col]] <- as.numeric(data[[x_col]])
+  data$point_type <- droplevels(factor(data$point_type))
+  
+  fit <- lm(data[[y_col]] ~ data[[x_col]])
+  beta_val <- coef(fit)[2]
+  beta_label <- sprintf("beta == %.3f", beta_val)
+  
+  all_colors <- c(
+    "Clean"        = "grey35",
+    "x1 Outlier"   = "#E41A1C", # Red
+    "x2 Outlier"   = "#377EB8", # Blue
+    "Both Outlier" = "#984EA3"  # Purple
+  )
+  
+  all_shapes <- c(
+    "Clean"        = 16, # Circle
+    "x1 Outlier"   = 17, # Triangle
+    "x2 Outlier"   = 15, # Square
+    "Both Outlier" = 18  # Diamond
+  )
+  
+  ggplot(data, aes(x = .data[[x_col]], y = .data[[y_col]])) +
+    geom_point(aes(color = point_type, shape = point_type), size = 2.5, alpha = 0.85) +
+    geom_smooth(method = "lm", formula = y ~ x, se = FALSE, color = "dodgerblue3", linewidth = 1) +
+    annotate("text", x = -Inf, y = Inf, label = beta_label, parse = TRUE, 
+             hjust = -0.2, vjust = 1.5, size = 4.5, color = "dodgerblue3", fontface = "bold") +
+    scale_color_manual(values = all_colors, name = "Point Type", drop = TRUE) +
+    scale_shape_manual(values = all_shapes, name = "Point Type", drop = TRUE) +
+    labs(title = title, x = xlab, y = ylab) +
+    theme_minimal() +
+    theme(
+      plot.title = element_text(size = 9, face = "bold"),
+      axis.title = element_text(size = 8),
+      legend.position = "right"
+    )
+}
+
+# Mandatory FWL Suite with integrated Chi-Squared non-parametric testing
+plot_outlier_suite <- function(df, row_prefix = "") {
+  
+  # 1) Bivariate y vs x1
+  p1 <- plot_scatter_lm(
+    data  = df,
+    x_col = "x1",
+    y_col = "y",
+    title = paste(row_prefix, "1) y vs x1"),
+    xlab  = "x1",
+    ylab  = "y"
+  )
+
+  # 2) Bivariate y vs x2
+  p2 <- plot_scatter_lm(
+    data  = df,
+    x_col = "x2",
+    y_col = "y",
+    title = paste(row_prefix, "2) y vs x2"),
+    xlab  = "x2",
+    ylab  = "y"
+  )
+
+  # 3) Compute FWL residuals directly (prevents recursive function loops)
+  df_partial <- df
+  df_partial$y_res  <- resid(lm(y ~ x2, data = df))
+  df_partial$x1_res <- resid(lm(x1 ~ x2, data = df))
+
+  # 4) Mandatory execution of Gridded Chi-Squared test on FWL residuals
+  cat("\n========================================================\n")
+  cat(" RUNNING MANDATORY CHI-SQUARED TEST:", row_prefix, "\n")
+  cat("========================================================\n")
+  
+  gridded_chi_squared(
+    df_partial$x1_res,
+    df_partial$y_res,
+    K = 10,
+    acceptSparseFlag = TRUE,
+    earlyEscapeFlag = TRUE,
+    plotFlag = FALSE,
+    verbose = TRUE,
+    simulate = TRUE
+  )
+  
+  cat("\n")
+
+  # 5) FWL Partialed Plot (y|x2 vs x1|x2)
+  p3 <- plot_scatter_lm(
+    data  = df_partial,
+    x_col = "x1_res",
+    y_col = "y_res",
+    title = paste(row_prefix, "3) FWL: y|x2 vs x1|x2"),
+    xlab  = "Residuals x1 ~ x2",
+    ylab  = "Residuals y ~ x2"
+  )
+
+  return(p1 | p2 | p3)
+}
+
+```
+
+## Empirical Investigation of Residual Plots and FWL Projection Leakage
+
+This notebook presents experiments and theoretical explanations demonstrating how residual plots, specifically $y$ regressed on $x_2$ and $x_1$ regressed on $x_2$,evolve under combined noise and outliers in the dataset. This analysis investigates scenarios where standard methods like the gridded-chi-squared approach fail, establishing the precise conditions and mechanisms behind these failures.
+
+### Model Setup and Framework
+
+The linear data-generating process (DGP) is defined as:
+
+$$y = X_1 \beta_1 + X_2 \beta_2 + \varepsilon$$
+
+where $X_1$ and $X_2$ are assumed to be independent of each other under ideal conditions. This framework allows for observing how residuals change during regression relative to $X_2$ via the Frisch-Waugh-Lovell (FWL) theorem framework.
+
+To systematically test these effects, three core experimental cases are examined:
+
+-   **Case 1:** Noise is introduced exclusively into $X_1$.
+
+-   **Case 2:** Noise is introduced exclusively into $X_2$.
+
+-   **Case 3:** Noise is introduced concurrently into both $X_1$ and $X_2$.
+
+------------------------------------------------------------------------
+
+## Case 1
+
+#### Formalizing FWL Projection Leakage
+
+To rigorously formalize the concept of "leakage" (imperfect filtering) caused by measurement error, it can be demonstrated how the true signal of $X_2$ evades the corrupted projection matrix and spills into the FWL residuals.
+
+#### Definitions of Variables and Dimensions
+
+To maintain rigorous dimensional consistency, let $n$ denote the number of observations (rows) and $k_2$ denote the number of columns in $X_2$. The core components are explicitly defined as follows:
+
+$X_2$ ($n \times k_2$): The true, unobserved, or pristine regressor matrix of interest.
+
+$V$ ($n \times k_2$): A fixed matrix of deterministic perturbation or measurement errors introduced into $X_2$. In this formulation, $V$ is treated as a fixed, observed constant matrix rather than a random variable, allowing the derivation to proceed conditionally on the realized data and noise values.
+
+$X_2^*$ ($n \times k_2$): The observed, corrupted regressor matrix, defined explicitly as the sum of the true signal and the fixed perturbation: $$X_2^* = X_2 + V$$ $M_2$ ($n \times n$): The ideal orthogonal projection matrix (or annihilator matrix) based on the true variable $X_2$, defined as: $$M_2 = I - X_2 (X_2^T X_2)^{-1} X_2^T$$ which removes the linear effect of $X_2$ from any vector it is applied to.
+
+$M_2^*$ ($n \times n$): The corrupted projection matrix constructed using the noisy observed variable, defined as: $$M_2^* = I - X_2^* (X_2^{*T} X_2^*)^{-1} X_2^{*T}$$
+
+#### Imperfect Filter
+
+In a clean FWL environment, the ideal projection matrix $M_2$ acts as a perfect filter for $X_2$. By definition of orthogonal projection, applying $M_2$ to $X_2$ perfectly annihilates it:
+
+$$M_2 X_2 = 0$$
+
+When the filter is constructed using the noisy observed variable $X_2^*$, it becomes $M_2^*$. This corrupted filter will perfectly annihilate the *observed* noisy variable ($M_2^* X_2^* = 0$), but it fails to perfectly annihilate the *true* underlying variable $X_2$.
+
+#### Deriving the Leakage Term
+
+Isolating the true variable $X_2$ by rearranging the measurement error equation ($X_2 = X_2^* - V$) and applying the corrupted filter yields:
+
+$$M_2^* X_2 = M_2^*(X_2^* - V)$$ $$M_2^* X_2 = M_2^* X_2^* - M_2^* V$$
+
+Since $M_2^* X_2^* = 0$, the exact mathematical formulation of the leakage is given by:
+
+$$M_2^* X_2 = -M_2^* V \neq 0$$
+
+Because the filter fails to equal zero, a portion of the true variable's signal survives the FWL projection.
+
+#### The Augmented Residual Equation
+
+Applying the corrupted filter to the true Data Generating Process ($y = X_1 \beta_1 + X_2 \beta_2 + \varepsilon$) generates the $y$-axis of the FWL plot:
+
+$$\tilde{y}^* = M_2^* y = M_2^* X_1 \beta_1 + M_2^* X_2 \beta_2 + M_2^* \varepsilon$$
+
+Substituting the leakage term ($-M_2^* V$) into the equation:
+
+$$\tilde{y}^* = M_2^* X_1 \beta_1 + (-M_2^* V \beta_2) + M_2^* \varepsilon$$ $$\tilde{y}^* = M_2^* X_1 \beta_1 + M_2^* (\varepsilon - V \beta_2)$$
+
+#### The Variance Penalty
+
+The term $(\varepsilon - V \beta_2)$ represents the new composite error. Because the structural error ($\varepsilon$) and the leaked signal ($V \beta_2$) are structurally orthogonal, the variance of this composite error strictly inflates:
+
+$$\text{Var}(\varepsilon - V \beta_2) = \sigma_\varepsilon^2 I + \beta_2^2 \sigma_v^2 I$$
+
+#### Conclusion
+
+Mathematically, the term $-M_2^* V \beta_2$ represents the exact "leakage." Because the projection matrix was built with noisy data, it filtered out the noise vector $V$ instead of the true variable $X_2$. This leaves the structural effect $\beta_2$ attached to the noise variance $\sigma_v^2$ trapped inside the final FWL residuals, creating the visual "fog" (vertical dispersion) on the scatter plot.
+
+```{r, fig.width=10, fig.height=8}
+
+set.seed(123)
+
+n <- 100
+fraction_outliers <- 0.05
+outlier_strength <- 10
+
+# Clean Data
+x1_clean <- rnorm(n, mean = 50, sd = 10)
+x2_clean <- rnorm(n, mean = 30, sd = 5) 
+y_fixed  <- 5 + 2.5 * x1_clean - 1.2 * x2_clean + rnorm(n, sd = 1)
+
+df_base <- data.frame(id = 1:n, x1 = x1_clean, x2 = x2_clean, y = y_fixed)
+
+# Select outlier
+outlier_idx_x1 <- sample(1:n, size = floor(n * fraction_outliers))
+outlier_idx_x2 <- sample(1:n, size = floor(n * fraction_outliers))
+
+outlier_idx_x1 <- c(outlier_idx_x1, 1)
+outlier_idx_x2 <- c(outlier_idx_x2, 1)
+
+shift_x1 <- outlier_strength * sd(x1_clean) * 0.0
+shift_x2 <- -outlier_strength * sd(x2_clean) * 1.00
+
+# Apply outliers
+df_corrupted <- df_base
+df_corrupted$x1[outlier_idx_x1] <- df_corrupted$x1[outlier_idx_x1] + shift_x1
+df_corrupted$x2[outlier_idx_x2] <- df_corrupted$x2[outlier_idx_x2] + shift_x2
+
+# Plot Data
+df_base_classified      <- add_outlier_category(df_base, c(), c()) # All clean
+df_corrupted_classified <- add_outlier_category(df_corrupted, outlier_idx_x1, outlier_idx_x2)
+
+# Ploting
+row1_clean     <- plot_outlier_suite(df_base_classified, row_prefix = "Clean ")
+row2_corrupted <- plot_outlier_suite(df_corrupted_classified, row_prefix = "Corrupted ")
+
+final_comparison_plot <- (row1_clean / row2_corrupted) + 
+  plot_layout(guides = "collect") & 
+  theme(legend.position = "bottom")
+
+print(final_comparison_plot)
+```
+
+Nevertheless, validation via the gridded chi-squared test demonstrates that, despite the distortion introduced within the residual space by outliers and noise, the underlying relationship between the response and the target regressor remains clearly discernible from the plot, thereby preventing any adverse impact on the variable selection process.
+
+## Case 2
+
+Analyzing scenarios where the variable of interest $X_1$ is corrupted by measurement error while the conditioning variable $X_2$ remains clean falls into the classic domain of errors-in-variables models (attenuation bias). Unlike scenarios where noise leaks exclusively into the $y$-axis residuals, noise in $X_1$ distorts the $x$-axis, causing the estimated FWL slope ($\beta_1^*$) to rotate (flatten) toward zero.
+
+#### 1. The Setup and Clean Projection
+
+Let the true data-generating process be defined as:
+
+$$y = X_1 \beta_1 + X_2 \beta_2 + \varepsilon$$
+
+Because $X_2$ is uncorrupted, the annihilator matrix $M_2 = I - X_2 (X_2^T X_2)^{-1} X_2^T$ is correctly specified and clean. Applying $M_2$ to the dependent variable yields the clean $y$-axis vector:
+
+$$\tilde{y} = M_2 y = \tilde{X}_1 \beta_1 + M_2 \varepsilon$$
+
+#### 2. The Corrupted Regressor
+
+Suppose the true $X_1$ is unobserved. Instead, a noisy version $X_1^*$ is observed:
+
+$$X_1^* = X_1 + U$$
+
+where $U \sim (0, \sigma_u^2 I)$ represents classical measurement error, strictly independent of $X_1$, $X_2$, and $\varepsilon$.
+
+Partialing out $X_2$ from this corrupted regressor using the clean projection matrix $M_2$ produces the corrupted $x$-axis residuals:
+
+$$\tilde{X}_1^* = M_2 X_1^* = M_2(X_1 + U) = \tilde{X}_1 + \tilde{U}$$
+
+where $\tilde{X}_1 = M_2 X_1$ represents the true residualized components, and $\tilde{U} = M_2 U$ is the filtered noise vector.
+
+#### 3. Deriving the Attenuated FWL Estimator
+
+The FWL estimator calculated from the corrupted data is given by:
+
+$$\hat{\beta}_1^* = (\tilde{X}_1^{*T} \tilde{X}_1^*)^{-1} \tilde{X}_1^{*T} \tilde{y}$$
+
+Substituting $\tilde{X}_1^* = \tilde{X}_1 + \tilde{U}$ and $\tilde{y} = \tilde{X}_1 \beta_1 + M_2 \varepsilon$ into the estimator yields:
+
+$$\hat{\beta}_1^* = \left( (\tilde{X}_1 + \tilde{U})^T (\tilde{X}_1 + \tilde{U}) \right)^{-1} (\tilde{X}_1 + \tilde{U})^T (\tilde{X}_1 \beta_1 + M_2 \varepsilon)$$
+
+Taking the probability limit as sample size $n \to \infty$ (invoking the Law of Large Numbers and the independence of $U$ from $X_1$ and $\varepsilon$), cross-terms such as $\text{plim}(n^{-1} X_1^T U) = 0$ and $\text{plim}(n^{-1} \tilde{U}^T M_2 \varepsilon) = 0$ vanish. This simplifies the denominator and numerator expansion to:
+
+$$\text{plim}(\hat{\beta}_1^*) = \left( \frac{\tilde{X}_1^T \tilde{X}_1}{n} + \frac{\tilde{U}^T \tilde{U}}{n} \right)^{-1} \left( \frac{\tilde{X}_1^T \tilde{X}_1}{n} \beta_1 \right)$$
+
+Letting $\sigma_{\tilde{x}_1}^2$ denote the variance of the true residualized regressor and $\sigma_{\tilde{u}}^2$ denote the variance of the filtered noise, the probability limit can be expressed as:
+
+$$\text{plim}(\hat{\beta}_1^*) = \beta_1 \left( \frac{\sigma_{\tilde{x}_1}^2}{\sigma_{\tilde{x}_1}^2 + \sigma_{\tilde{u}}^2} \right)$$
+
+#### 4. The Geometric Rotation (Attenuation Bias)
+
+The term inside the parentheses defines the **Reliability Ratio** ($\lambda$), which is bounded strictly between 0 and 1:
+
+$$\lambda = \frac{\sigma_{\tilde{x}_1}^2}{\sigma_{\tilde{x}_1}^2 + \sigma_{\tilde{u}}^2} < 1$$
+
+Therefore:
+
+$$\text{plim}(\hat{\beta}_1^*) = \lambda \beta_1$$
+
+#### Conclusion
+
+Because $\lambda < 1$, the estimated slope $\hat{\beta}_1^*$ is systematically biased downward in magnitude (attenuated). Geometrically, on the FWL scatter plot, the regression line does not shift vertically like it does when $X_2$ is noisy; instead, it rotates (flattens) toward the horizontal axis. The severity of this rotation is driven entirely by the signal-to-noise ratio: as the noise variance ($\sigma_u^2$) increases, $\lambda$ approaches zero, causing the estimated line to collapse flat.
+
+In the presence of strongly leveraged outliers, two distinct clusters, one originating from the clean data and another from the outliers, will form. Depending on the leverage of the outliers, this effect might be negligible; however, in cases where the outliers completely overpower the relationship, causing the linear estimate to approach zero or perpendicularity to the mass of the data points, the gridded chi-squared test fails because it visually appears to be a straight line along the $y$-axis.
+
+```{r, fig.width=10, fig.height=8}
+
+set.seed(123)
+
+n <- 100
+fraction_outliers <- 0.05
+outlier_strength <- 100
+
+# Clean Data
+x1_clean <- rnorm(n, mean = 50, sd = 10)
+x2_clean <- rnorm(n, mean = 30, sd = 5) 
+y_fixed  <- 5 + 2.5 * x1_clean - 1.2 * x2_clean + rnorm(n, sd = 1)
+
+df_base <- data.frame(id = 1:n, x1 = x1_clean, x2 = x2_clean, y = y_fixed)
+
+# Select outlier
+outlier_idx_x1 <- sample(1:n, size = floor(n * fraction_outliers))
+outlier_idx_x2 <- sample(1:n, size = floor(n * fraction_outliers))
+
+outlier_idx_x1 <- c(outlier_idx_x1, 1)
+outlier_idx_x2 <- c(outlier_idx_x2, 1)
+
+shift_x1 <- outlier_strength * sd(x1_clean)
+shift_x2 <- -outlier_strength * sd(x2_clean) * 0.00
+
+# Apply outliers
+df_corrupted <- df_base
+df_corrupted$x1[outlier_idx_x1] <- df_corrupted$x1[outlier_idx_x1] + shift_x1
+df_corrupted$x2[outlier_idx_x2] <- df_corrupted$x2[outlier_idx_x2] + shift_x2
+
+df_base_classified      <- add_outlier_category(df_base, c(), c()) # All clean
+df_corrupted_classified <- add_outlier_category(df_corrupted, outlier_idx_x1, outlier_idx_x2)
+
+# Plotting
+row1_clean     <- plot_outlier_suite(df_base_classified, row_prefix = "[Clean] ")
+row2_corrupted <- plot_outlier_suite(df_corrupted_classified, row_prefix = "[Corrupted] ")
+
+final_comparison_plot <- (row1_clean / row2_corrupted) + 
+  plot_layout(guides = "collect") & 
+  theme(legend.position = "bottom")
+
+print(final_comparison_plot)
+```
+
+Conversely, for outliers that do not dominate the regression, the gridded chi-squared test demonstrates notable resilience. For instance, even when introducing severe perturbations, such as shifting data points by $30$ standard deviations with an outlier ratio of $0.05$, the test remains robust against these anomalies.
+
+```{r, fig.width=10, fig.height=8}
+
+set.seed(123)
+
+n <- 100
+fraction_outliers <- 0.05
+outlier_strength <- 30
+
+# Clean Data
+x1_clean <- rnorm(n, mean = 50, sd = 10)
+x2_clean <- rnorm(n, mean = 30, sd = 5) 
+y_fixed  <- 5 + 2.5 * x1_clean - 1.2 * x2_clean + rnorm(n, sd = 1)
+
+df_base <- data.frame(id = 1:n, x1 = x1_clean, x2 = x2_clean, y = y_fixed)
+
+# Select outlier
+outlier_idx_x1 <- sample(1:n, size = floor(n * fraction_outliers))
+outlier_idx_x2 <- sample(1:n, size = floor(n * fraction_outliers))
+
+outlier_idx_x1 <- c(outlier_idx_x1, 1)
+outlier_idx_x2 <- c(outlier_idx_x2, 1)
+
+shift_x1 <- outlier_strength * sd(x1_clean)
+shift_x2 <- -outlier_strength * sd(x2_clean) * 0.00
+
+# Apply outliers
+df_corrupted <- df_base
+df_corrupted$x1[outlier_idx_x1] <- df_corrupted$x1[outlier_idx_x1] + shift_x1
+df_corrupted$x2[outlier_idx_x2] <- df_corrupted$x2[outlier_idx_x2] + shift_x2
+
+df_base_classified      <- add_outlier_category(df_base, c(), c()) # All clean
+df_corrupted_classified <- add_outlier_category(df_corrupted, outlier_idx_x1, outlier_idx_x2)
+
+# Plotting
+row1_clean     <- plot_outlier_suite(df_base_classified, row_prefix = "[Clean] ")
+row2_corrupted <- plot_outlier_suite(df_corrupted_classified, row_prefix = "[Corrupted] ")
+
+final_comparison_plot <- (row1_clean / row2_corrupted) + 
+  plot_layout(guides = "collect") & 
+  theme(legend.position = "bottom")
+
+print(final_comparison_plot)
+```
+
+For instance, when outliers are positioned 5 standard deviations away from the residual trend, the underlying relationship remains clearly noticeable and is accurately detected by the gridded chi-squared test.
+
+```{r, fig.width=10, fig.height=8}
+
+set.seed(123)
+
+n <- 100
+fraction_outliers <- 0.05
+outlier_strength <- 5
+
+# Clean Data
+x1_clean <- rnorm(n, mean = 50, sd = 10)
+x2_clean <- rnorm(n, mean = 30, sd = 5) 
+y_fixed  <- 5 + 2.5 * x1_clean^3 - 1.2 * x2_clean + rnorm(n, sd = 1)
+
+df_base <- data.frame(id = 1:n, x1 = x1_clean, x2 = x2_clean, y = y_fixed)
+
+# Select outlier
+outlier_idx_x1 <- sample(1:n, size = floor(n * fraction_outliers))
+outlier_idx_x2 <- sample(1:n, size = floor(n * fraction_outliers))
+
+outlier_idx_x1 <- c(outlier_idx_x1, 1)
+outlier_idx_x2 <- c(outlier_idx_x2, 1)
+
+shift_x1 <- outlier_strength * sd(x1_clean)
+shift_x2 <- -outlier_strength * sd(x2_clean) * 0.00
+
+# Apply outliers
+df_corrupted <- df_base
+df_corrupted$x1[outlier_idx_x1] <- df_corrupted$x1[outlier_idx_x1] + shift_x1
+df_corrupted$x2[outlier_idx_x2] <- df_corrupted$x2[outlier_idx_x2] + shift_x2
+
+df_base_classified      <- add_outlier_category(df_base, c(), c()) # All clean
+df_corrupted_classified <- add_outlier_category(df_corrupted, outlier_idx_x1, outlier_idx_x2)
+
+# Plotting
+row1_clean     <- plot_outlier_suite(df_base_classified, row_prefix = "[Clean] ")
+row2_corrupted <- plot_outlier_suite(df_corrupted_classified, row_prefix = "[Corrupted] ")
+
+final_comparison_plot <- (row1_clean / row2_corrupted) + 
+  plot_layout(guides = "collect") & 
+  theme(legend.position = "bottom")
+
+print(final_comparison_plot)
+```
+
+## CASE 3.
+
+As noted, while the gridded chi-squared test can fail under sufficiently severe outliers, scenarios involving simultaneous contamination in both $X_1$ and $X_2$ present unique corner cases that are exceptionally difficult to confirm visually. Specifically, if outliers in $X_1$ are potent enough to completely flatten the regression slope while concurrent outliers in $X_2$ inflate the variance to a degree that renders the dispersion visually indistinguishable from a null plot, standard diagnostic interpretation breaks down.
+
+Nevertheless, the empirical likelihood of such a scenario is low. Assuming a modest data contamination rate (e.g., $5\%$ across the entire dataset), the probability of simultaneously generating compounding, extreme outliers in both parameters, strong enough to flatten the slope and inflate the residual variance to the point of triggering a false null structure, remains minimal.
+
+```{r}
+
+set.seed(123)
+
+n <- 100
+fraction_outliers <- 0.05
+outlier_strength <- 10
+
+# Clean Data
+x1_clean <- rnorm(n, mean = 50, sd = 10)
+x2_clean <- rnorm(n, mean = 30, sd = 5) 
+y_fixed  <- 5 + 2.5 * x1_clean - 1.2 * x2_clean + rnorm(n, sd = 1)
+
+df_base <- data.frame(id = 1:n, x1 = x1_clean, x2 = x2_clean, y = y_fixed)
+
+# Select outlier 
+outlier_idx_x1 <- sample(1:n, size = floor(n * fraction_outliers))
+outlier_idx_x2 <- sample(1:n, size = floor(n * fraction_outliers))
+
+outlier_idx_x1 <- c(outlier_idx_x1, 1)
+outlier_idx_x2 <- c(outlier_idx_x1, 1)
+
+shift_x1 <- outlier_strength * sd(x1_clean) * 40.
+shift_x2 <- -outlier_strength * sd(x2_clean) * 15.00
+
+# Apply corruption
+df_corrupted <- df_base
+df_corrupted$x1[outlier_idx_x1] <- df_corrupted$x1[outlier_idx_x1] + shift_x1
+df_corrupted$x2[outlier_idx_x2] <- df_corrupted$x2[outlier_idx_x2] + shift_x2
+
+
+
+df_base_classified      <- add_outlier_category(df_base, c(), c()) # All clean
+df_corrupted_classified <- add_outlier_category(df_corrupted, outlier_idx_x1, outlier_idx_x2)
+
+row1_clean     <- plot_outlier_suite(df_base_classified, row_prefix = "[Clean] ")
+row2_corrupted <- plot_outlier_suite(df_corrupted_classified, row_prefix = "[Corrupted] ")
+
+final_comparison_plot <- (row1_clean / row2_corrupted) + 
+  plot_layout(guides = "collect") & 
+  theme(legend.position = "bottom")
+
+print(final_comparison_plot)
+```
+
+Furthermore, similar failure modes manifest in this case as observed previously, where a small number of sufficiently extreme outliers in $X_1$ can cause the selection test to fail.
+
+Additionally, specific design choices within the testing methodology can encourage this misclassification: because empty rows and columns of the evaluation grid are ignored by the method, it fails to properly recognize distinct clusters formed by outliers in the plots.
+
+```{r}
+set.seed(123)
+
+n <- 100
+fraction_outliers <- 0.05
+outlier_strength <- 10
+
+# Clean Data
+x1_clean <- rnorm(n, mean = 50, sd = 10)
+x2_clean <- rnorm(n, mean = 30, sd = 5) 
+y_fixed  <- 5 + 2.5 * x1_clean - 1.2 * x2_clean + rnorm(n, sd = 1)
+
+df_base <- data.frame(id = 1:n, x1 = x1_clean, x2 = x2_clean, y = y_fixed)
+
+# Select outlier
+outlier_idx_x1 <- sample(1:n, size = floor(n * fraction_outliers))
+outlier_idx_x2 <- sample(1:n, size = floor(n * fraction_outliers))
+
+outlier_idx_x1 <- c(outlier_idx_x1, 1)
+outlier_idx_x2 <- c(outlier_idx_x2, 1)
+
+shift_x1 <- outlier_strength * sd(x1_clean) * 40.
+shift_x2 <- -outlier_strength * sd(x2_clean) 
+
+# Apply corruption
+df_corrupted <- df_base
+df_corrupted$x1[outlier_idx_x1] <- df_corrupted$x1[outlier_idx_x1] + shift_x1
+df_corrupted$x2[outlier_idx_x2] <- df_corrupted$x2[outlier_idx_x2] + shift_x2
+
+
+df_base_classified      <- add_outlier_category(df_base, c(), c()) # All clean
+df_corrupted_classified <- add_outlier_category(df_corrupted, outlier_idx_x1, outlier_idx_x2)
+
+row1_clean     <- plot_outlier_suite(df_base_classified, row_prefix = "[Clean] ")
+row2_corrupted <- plot_outlier_suite(df_corrupted_classified, row_prefix = "[Corrupted] ")
+
+final_comparison_plot <- (row1_clean / row2_corrupted) + 
+  plot_layout(guides = "collect") & 
+  theme(legend.position = "bottom")
+
+print(final_comparison_plot)
+```

@@ -1,0 +1,732 @@
+---
+title: "sensitivity_analysis"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r}
+source("./plots/scatter.R")
+source("./methods/utils.R")
+source("./methods/perturbation.R")
+source("./methods/gridded_chi_squared.R")
+source("./simulations/chi2_robustness.R")
+source("./plots/robustness.R")
+
+```
+
+This notebook investigates the sensitivity of the gridded $\chi^2$ independence test to outliers.
+
+> Note on Data Processing**:** ***None of the evaluated methods incorporate robust statistical techniques** or noise filters. The analysis uses raw and noisy data exclusively, without preprocessing. Consequently, the findings regarding outlier sensitivity are completely independent of robust controls.*
+
+------------------------------------------------------------------------
+
+## Theoretical Alignment: Residualization & the FWL Theorem
+
+To evaluate conditional independence between $X_1$ and $Y$ while controlling for $X_2$, Cook (1996) proposed controlling $X_2$ via linear estimators on the residuals. Specifically, both $Y$ and $X_1$ are linearly projected onto $X_2$, and their respective residuals are extracted.
+
+This approach is mathematically equivalent to the **Frisch–Waugh–Lovell (FWL) Theorem**.
+
+### Statement of the FWL Theorem
+
+In a multiple ordinary least squares (OLS) regression model:
+
+$$Y = \beta_1 X_1 + \beta_2 X_2 + \varepsilon$$
+
+1.  Regress $Y$ on $X_2$ to obtain the residual vector $e_{Y|X_2}$.
+2.  Regress $X_1$ on $X_2$ to obtain the residual vector $e_{X_1|X_2}$.
+3.  The simple bivariate regression of $e_{Y|X_2}$ on $e_{X_1|X_2}$ yields the exact coefficient estimate $\hat{\beta}_1$ and residual vector $\hat{\varepsilon}$ as the full joint model.
+
+This theoretical equivalence was verified numerically in `tests/test_get_ols_res.rmd`. The gridded $\chi^2$ method shares this exact foundation, as both approaches evaluate structure on the joint residual plane $(e_{X_1|X_2}, e_{Y|X_2})$.
+
+------------------------------------------------------------------------
+
+## Impact of High-Leverage Outliers
+
+The empirical examples demonstrate that high-leverage outliers heavily distort the non-robust OLS estimators. This distortion is visible on the residual scatter plots and confirmed by the fitted linear regressions.
+
+Because full OLS regression is sensitive to leverage points (as implied by FWL), outliers skew the projection plane, distorting the spatial distribution of the resulting residuals.
+
+While estimating the full covariance structure is not the primary objective here, these distorted residuals serve as direct input into the spatial binning process.
+
+------------------------------------------------------------------------
+
+## Contingency Table Construction and Decision Rule
+
+The gridded $\chi^2$ method partitions the spanned residual plane into a two-dimensional grid to construct a contingency table.
+
+-   **Null Hypothesis (**$H_0$): Under independence ($X_1 \perp\!\!\!\perp Y \mid X_2$), each grid cell contains approximately its expected count. Visually, the points form a uniform, structureless "null plot" (irrespective of spatial shift or centering).
+
+-   **Naive Operational Decision Criterion:** $$\text{Does the residual scatter resemble a uniform null plot when axes are ignored?}$$
+
+    $$\begin{cases} 
+    \mathbf{\text{Yes:}} & \text{Fail to reject } H_0 \implies \text{Assume independence.} \\ 
+    \mathbf{\text{No:}} & \text{Reject } H_0 \implies \text{Retain } X_2 \text{ in the model structure.} 
+    \end{cases}$$
+
+# Test (sample size: 100)
+
+To build intuition regarding the gridded $\chi^2$ method, several functional relationships between $Y$ and $X_1$ are visualized, including quadratic, cubic, interaction, and independent models.
+
+At the beginning of this research, a small sample size of $N = 100$ was deliberately chosen to make the plots easier to visually inspect and simpler to work with during initial exploration.
+
+```{r}
+set.seed(1)
+
+# Number of observations (n)
+SAMPLE_SIZE <- 100
+
+# 5% outlier corruption
+OUTLIER_FRACTION <- 0.05
+
+# Outlier magnitude offset
+OUTLIER_STRENGTH <- 5.0
+
+# Maximum number of bins for gridded chi-squared test
+GRID_K <- 10
+```
+
+## 1. Quadratic Function
+
+```{r}
+
+# Clean Data
+x1 <- runif(SAMPLE_SIZE, -3, 3)
+x2 <- runif(SAMPLE_SIZE, -3, 3)
+y  <- 2 * (x1^2) + 1.5 * x2 + rnorm(SAMPLE_SIZE, sd = 1)
+df_clean <- data.frame(x1 = x1, x2 = x2, y = y)
+
+# Corrupted Data
+out_res <- add_outliers(as.matrix(df_clean), fraction = OUTLIER_FRACTION, strength = OUTLIER_STRENGTH)
+df_corr <- as.data.frame(out_res$X_noisy)
+
+# Extract Clean FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2 <- get_ols_res(df_clean$x1, data.frame(x2 = df_clean$x2))
+r_y_x2  <- get_ols_res(df_clean$y,  data.frame(x2 = df_clean$x2))
+cat("Clean\n")
+res_clean <- gridded_chi_squared(u = r_x1_x2, v = r_y_x2, K = GRID_K)
+
+# Extract Corrupted FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2_corr <- get_ols_res(df_corr$x1, data.frame(x2 = df_corr$x2))
+r_y_x2_corr  <- get_ols_res(df_corr$y,  data.frame(x2 = df_corr$x2))
+cat("Corrupted\n")
+res_corr <- gridded_chi_squared(u = r_x1_x2_corr, v = r_y_x2_corr, K = GRID_K)
+
+# Plots
+p_clean <- plot_scatter_lm(r_x1_x2, r_y_x2, title = "Residuals - Quadratic Fn (clean)")
+p_corr  <- plot_scatter_lm(r_x1_x2_corr, r_y_x2_corr, title = "Residuals - Quadratic Fn (corrupted)")
+
+p_clean | p_corr
+```
+
+## 2. Cubic Function
+
+```{r}
+# Clean Data
+x1 <- runif(SAMPLE_SIZE, -2, 2)
+x2 <- runif(SAMPLE_SIZE, -2, 2)
+y  <- 0.8 * (x1^3) + 1.5 * x2 + rnorm(SAMPLE_SIZE, sd = 1)
+df_clean <- data.frame(x1 = x1, x2 = x2, y = y)
+
+# Corrupted Data
+out_res <- add_outliers(as.matrix(df_clean), fraction = OUTLIER_FRACTION, strength = OUTLIER_STRENGTH)
+df_corr <- as.data.frame(out_res$X_noisy)
+
+# Extract Clean FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2 <- get_ols_res(df_clean$x1, data.frame(x2 = df_clean$x2))
+r_y_x2  <- get_ols_res(df_clean$y,  data.frame(x2 = df_clean$x2))
+cat("Clean\n")
+res_clean <- gridded_chi_squared(u = r_x1_x2, v = r_y_x2, K = GRID_K)
+
+# Extract Corrupted FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2_corr <- get_ols_res(df_corr$x1, data.frame(x2 = df_corr$x2))
+r_y_x2_corr  <- get_ols_res(df_corr$y,  data.frame(x2 = df_corr$x2))
+cat("Corrupted\n")
+res_corr <- gridded_chi_squared(u = r_x1_x2_corr, v = r_y_x2_corr, K = GRID_K)
+
+# Plots
+p_clean <- plot_scatter_lm(r_x1_x2, r_y_x2, title = "Residuals - Cubic Fn (clean)")
+p_corr  <- plot_scatter_lm(r_x1_x2_corr, r_y_x2_corr, title = "Residuals - Cubic Fn (corrupted)")
+
+p_clean | p_corr
+```
+
+## 3. Logarithmic Function
+
+```{r}
+# Clean Data
+x1 <- runif(SAMPLE_SIZE, 0.5, 10)
+x2 <- runif(SAMPLE_SIZE, -3, 3)
+y  <- 3 * log(x1) + 1.5 * x2 + rnorm(SAMPLE_SIZE, sd = 0.5)
+df_clean <- data.frame(x1 = x1, x2 = x2, y = y)
+
+# Corrupted Data
+out_res <- add_outliers(as.matrix(df_clean), fraction = OUTLIER_FRACTION, strength = OUTLIER_STRENGTH)
+df_corr <- as.data.frame(out_res$X_noisy)
+
+# Extract Clean FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2 <- get_ols_res(df_clean$x1, data.frame(x2 = df_clean$x2))
+r_y_x2  <- get_ols_res(df_clean$y,  data.frame(x2 = df_clean$x2))
+cat("Clean\n")
+res_clean <- gridded_chi_squared(u = r_x1_x2, v = r_y_x2, K = GRID_K)
+
+# Extract Corrupted FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2_corr <- get_ols_res(df_corr$x1, data.frame(x2 = df_corr$x2))
+r_y_x2_corr  <- get_ols_res(df_corr$y,  data.frame(x2 = df_corr$x2))
+cat("Corrupted\n")
+res_corr <- gridded_chi_squared(u = r_x1_x2_corr, v = r_y_x2_corr, K = GRID_K)
+
+# Plots
+p_clean <- plot_scatter_lm(r_x1_x2, r_y_x2, title = "Residuals - Logarithmic Fn (clean)")
+p_corr  <- plot_scatter_lm(r_x1_x2_corr, r_y_x2_corr, title = "Residuals - Logarithmic Fn (corrupted)")
+
+p_clean | p_corr
+```
+
+## 4. Exponential Function
+
+```{r}
+# Clean Data
+x1 <- runif(SAMPLE_SIZE, 0, 3)
+x2 <- runif(SAMPLE_SIZE, -3, 3)
+y  <- exp(1.2 * x1) + 1.5 * x2 + rnorm(SAMPLE_SIZE, sd = 2)
+df_clean <- data.frame(x1 = x1, x2 = x2, y = y)
+
+# Corrupted Data
+out_res <- add_outliers(as.matrix(df_clean), fraction = OUTLIER_FRACTION, strength = OUTLIER_STRENGTH)
+df_corr <- as.data.frame(out_res$X_noisy)
+
+# Extract Clean FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2 <- get_ols_res(df_clean$x1, data.frame(x2 = df_clean$x2))
+r_y_x2  <- get_ols_res(df_clean$y,  data.frame(x2 = df_clean$x2))
+cat("Clean\n")
+res_clean <- gridded_chi_squared(u = r_x1_x2, v = r_y_x2, K = GRID_K)
+
+# Extract Corrupted FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2_corr <- get_ols_res(df_corr$x1, data.frame(x2 = df_corr$x2))
+r_y_x2_corr  <- get_ols_res(df_corr$y,  data.frame(x2 = df_corr$x2))
+cat("Corrupted\n")
+res_corr <- gridded_chi_squared(u = r_x1_x2_corr, v = r_y_x2_corr, K = GRID_K)
+
+# Plots
+p_clean <- plot_scatter_lm(r_x1_x2, r_y_x2, title = "Residuals - Exponential Fn (clean)")
+p_corr  <- plot_scatter_lm(r_x1_x2_corr, r_y_x2_corr, title = "Residuals - Exponential Fn (corrupted)")
+
+p_clean | p_corr
+```
+
+## 5. Interaction Function
+
+```{r}
+# Clean Data
+x1 <- runif(SAMPLE_SIZE, -2, 2)
+x2 <- runif(SAMPLE_SIZE, -2, 2)
+y  <- 2 * (x1 * x2) + 1.5 * x2 + rnorm(SAMPLE_SIZE, sd = 0.5)
+df_clean <- data.frame(x1 = x1, x2 = x2, y = y)
+
+# Corrupted Data
+out_res <- add_outliers(as.matrix(df_clean), fraction = OUTLIER_FRACTION, strength = OUTLIER_STRENGTH)
+df_corr <- as.data.frame(out_res$X_noisy)
+
+# Extract Clean FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2 <- get_ols_res(df_clean$x1, data.frame(x2 = df_clean$x2))
+r_y_x2  <- get_ols_res(df_clean$y,  data.frame(x2 = df_clean$x2))
+cat("Clean\n")
+res_clean <- gridded_chi_squared(u = r_x1_x2, v = r_y_x2, K = GRID_K)
+
+# Extract Corrupted FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2_corr <- get_ols_res(df_corr$x1, data.frame(x2 = df_corr$x2))
+r_y_x2_corr  <- get_ols_res(df_corr$y,  data.frame(x2 = df_corr$x2))
+cat("Corrupted\n")
+res_corr <- gridded_chi_squared(u = r_x1_x2_corr, v = r_y_x2_corr, K = GRID_K)
+
+# Plots
+p_clean <- plot_scatter_lm(r_x1_x2, r_y_x2, title = "Residuals - Interaction Fn (clean)")
+p_corr  <- plot_scatter_lm(r_x1_x2_corr, r_y_x2_corr, title = "Residuals - Interaction Fn (corrupted)")
+
+p_clean | p_corr
+```
+
+## 6. Independent Function
+
+```{r}
+# Clean Data
+x1 <- runif(SAMPLE_SIZE, -3, 3)
+x2 <- runif(SAMPLE_SIZE, -3, 3)
+y  <- 1.5 * x2 + rnorm(SAMPLE_SIZE, sd = 1)
+df_clean <- data.frame(x1 = x1, x2 = x2, y = y)
+
+# Corrupted Data
+out_res <- add_outliers(as.matrix(df_clean), fraction = OUTLIER_FRACTION, strength = OUTLIER_STRENGTH)
+df_corr <- as.data.frame(out_res$X_noisy)
+
+# Extract Clean FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2 <- get_ols_res(df_clean$x1, data.frame(x2 = df_clean$x2))
+r_y_x2  <- get_ols_res(df_clean$y,  data.frame(x2 = df_clean$x2))
+cat("Clean\n")
+res_clean <- gridded_chi_squared(u = r_x1_x2, v = r_y_x2, K = GRID_K)
+
+# Extract Corrupted FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2_corr <- get_ols_res(df_corr$x1, data.frame(x2 = df_corr$x2))
+r_y_x2_corr  <- get_ols_res(df_corr$y,  data.frame(x2 = df_corr$x2))
+cat("Corrupted\n")
+res_corr <- gridded_chi_squared(u = r_x1_x2_corr, v = r_y_x2_corr, K = GRID_K)
+
+# Plots
+p_clean <- plot_scatter_lm(r_x1_x2, r_y_x2, title = "Residuals - Independent Fn (clean)")
+p_corr  <- plot_scatter_lm(r_x1_x2_corr, r_y_x2_corr, title = "Residuals - Independent Fn (corrupted)")
+
+p_clean | p_corr
+```
+
+# Test (sample size: 1000)
+
+To re-evaluate the functional relationships introduced above, the analysis was repeated with an increased sample size of $N = 1000$.
+
+During final testing, the larger sample size yielded unexpected results that differed from the initial $N = 100$ findings. Consequently, higher sample size datasets were incorporated to investigate these discrepancies.
+
+```{r}
+SAMPLE_SIZE      <- 1000    # Number of observations (n)
+OUTLIER_FRACTION <- 0.05   # 5% outlier corruption
+OUTLIER_STRENGTH <- 5.0   # Outlier magnitude offset
+GRID_K           <- 10      # Maximum number of bins for gridded chi-squared test
+```
+
+## 1. Quadratic Function
+
+```{r}
+# Clean Data
+x1 <- runif(SAMPLE_SIZE, -3, 3)
+x2 <- runif(SAMPLE_SIZE, -3, 3)
+y  <- 2 * (x1^2) + 1.5 * x2 + rnorm(SAMPLE_SIZE, sd = 1)
+df_clean <- data.frame(x1 = x1, x2 = x2, y = y)
+
+# Corrupted Data
+out_res <- add_outliers(as.matrix(df_clean), fraction = OUTLIER_FRACTION, strength = OUTLIER_STRENGTH)
+df_corr <- as.data.frame(out_res$X_noisy)
+
+# Extract Clean FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2 <- get_ols_res(df_clean$x1, data.frame(x2 = df_clean$x2))
+r_y_x2  <- get_ols_res(df_clean$y,  data.frame(x2 = df_clean$x2))
+res_clean <- gridded_chi_squared(u = r_x1_x2, v = r_y_x2, K = GRID_K)
+
+# Extract Corrupted FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2_corr <- get_ols_res(df_corr$x1, data.frame(x2 = df_corr$x2))
+r_y_x2_corr  <- get_ols_res(df_corr$y,  data.frame(x2 = df_corr$x2))
+res_corr <- gridded_chi_squared(u = r_x1_x2_corr, v = r_y_x2_corr, K = GRID_K)
+
+# Plots
+p_clean <- plot_scatter_lm(r_x1_x2, r_y_x2, title = "Residuals - Quadratic Fn (clean)")
+p_corr  <- plot_scatter_lm(r_x1_x2_corr, r_y_x2_corr, title = "Residuals - Quadratic Fn (corrupted)")
+
+p_clean | p_corr
+```
+
+## 2. Cubic Function
+
+```{r}
+# Clean Data
+x1 <- runif(SAMPLE_SIZE, -2, 2)
+x2 <- runif(SAMPLE_SIZE, -2, 2)
+y  <- 0.8 * (x1^3) + 1.5 * x2 + rnorm(SAMPLE_SIZE, sd = 1)
+df_clean <- data.frame(x1 = x1, x2 = x2, y = y)
+
+# Corrupted Data
+out_res <- add_outliers(as.matrix(df_clean), fraction = OUTLIER_FRACTION, strength = OUTLIER_STRENGTH)
+df_corr <- as.data.frame(out_res$X_noisy)
+
+# Extract Clean FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2 <- get_ols_res(df_clean$x1, data.frame(x2 = df_clean$x2))
+r_y_x2  <- get_ols_res(df_clean$y,  data.frame(x2 = df_clean$x2))
+res_clean <- gridded_chi_squared(u = r_x1_x2, v = r_y_x2, K = GRID_K)
+
+# Extract Corrupted FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2_corr <- get_ols_res(df_corr$x1, data.frame(x2 = df_corr$x2))
+r_y_x2_corr  <- get_ols_res(df_corr$y,  data.frame(x2 = df_corr$x2))
+res_corr <- gridded_chi_squared(u = r_x1_x2_corr, v = r_y_x2_corr, K = GRID_K)
+
+# Plots
+p_clean <- plot_scatter_lm(r_x1_x2, r_y_x2, title = "Residuals - Cubic Fn (clean)")
+p_corr  <- plot_scatter_lm(r_x1_x2_corr, r_y_x2_corr, title = "Residuals - Cubic Fn (corrupted)")
+
+p_clean | p_corr
+```
+
+## 3. Logarithmic Function
+
+```{r}
+# Clean Data
+x1 <- runif(SAMPLE_SIZE, 0.5, 10)
+x2 <- runif(SAMPLE_SIZE, -3, 3)
+y  <- 3 * log(x1) + 1.5 * x2 + rnorm(SAMPLE_SIZE, sd = 0.5)
+df_clean <- data.frame(x1 = x1, x2 = x2, y = y)
+
+# Corrupted Data
+out_res <- add_outliers(as.matrix(df_clean), fraction = OUTLIER_FRACTION, strength = OUTLIER_STRENGTH)
+df_corr <- as.data.frame(out_res$X_noisy)
+
+# Extract Clean FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2 <- get_ols_res(df_clean$x1, data.frame(x2 = df_clean$x2))
+r_y_x2  <- get_ols_res(df_clean$y,  data.frame(x2 = df_clean$x2))
+res_clean <- gridded_chi_squared(u = r_x1_x2, v = r_y_x2, K = GRID_K)
+
+# Extract Corrupted FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2_corr <- get_ols_res(df_corr$x1, data.frame(x2 = df_corr$x2))
+r_y_x2_corr  <- get_ols_res(df_corr$y,  data.frame(x2 = df_corr$x2))
+res_corr <- gridded_chi_squared(u = r_x1_x2_corr, v = r_y_x2_corr, K = GRID_K)
+
+# Plots
+p_clean <- plot_scatter_lm(r_x1_x2, r_y_x2, title = "Residuals - Logarithmic Fn (clean)")
+p_corr  <- plot_scatter_lm(r_x1_x2_corr, r_y_x2_corr, title = "Residuals - Logarithmic Fn (corrupted)")
+
+p_clean | p_corr
+```
+
+## 4. Exponential Function
+
+```{r}
+# Clean Data
+x1 <- runif(SAMPLE_SIZE, 0, 3)
+x2 <- runif(SAMPLE_SIZE, -3, 3)
+y  <- exp(1.2 * x1) + 1.5 * x2 + rnorm(SAMPLE_SIZE, sd = 2)
+df_clean <- data.frame(x1 = x1, x2 = x2, y = y)
+
+# Corrupted Data
+out_res <- add_outliers(as.matrix(df_clean), fraction = OUTLIER_FRACTION, strength = OUTLIER_STRENGTH)
+df_corr <- as.data.frame(out_res$X_noisy)
+
+# Extract Clean FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2 <- get_ols_res(df_clean$x1, data.frame(x2 = df_clean$x2))
+r_y_x2  <- get_ols_res(df_clean$y,  data.frame(x2 = df_clean$x2))
+res_clean <- gridded_chi_squared(u = r_x1_x2, v = r_y_x2, K = GRID_K)
+
+# Extract Corrupted FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2_corr <- get_ols_res(df_corr$x1, data.frame(x2 = df_corr$x2))
+r_y_x2_corr  <- get_ols_res(df_corr$y,  data.frame(x2 = df_corr$x2))
+res_corr <- gridded_chi_squared(u = r_x1_x2_corr, v = r_y_x2_corr, K = GRID_K)
+
+# Plots
+p_clean <- plot_scatter_lm(r_x1_x2, r_y_x2, title = "Residuals - Exponential Fn (clean)")
+p_corr  <- plot_scatter_lm(r_x1_x2_corr, r_y_x2_corr, title = "Residuals - Exponential Fn (corrupted)")
+
+p_clean | p_corr
+```
+
+## 5. Interaction Function
+
+```{r}
+# Clean Data
+x1 <- runif(SAMPLE_SIZE, -2, 2)
+x2 <- runif(SAMPLE_SIZE, -2, 2)
+y  <- 2 * (x1 * x2) + 1.5 * x2 + rnorm(SAMPLE_SIZE, sd = 0.5)
+df_clean <- data.frame(x1 = x1, x2 = x2, y = y)
+
+# Corrupted Data
+out_res <- add_outliers(as.matrix(df_clean), fraction = OUTLIER_FRACTION, strength = OUTLIER_STRENGTH)
+df_corr <- as.data.frame(out_res$X_noisy)
+
+# Extract Clean FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2 <- get_ols_res(df_clean$x1, data.frame(x2 = df_clean$x2))
+r_y_x2  <- get_ols_res(df_clean$y,  data.frame(x2 = df_clean$x2))
+res_clean <- gridded_chi_squared(u = r_x1_x2, v = r_y_x2, K = GRID_K)
+
+# Extract Corrupted FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2_corr <- get_ols_res(df_corr$x1, data.frame(x2 = df_corr$x2))
+r_y_x2_corr  <- get_ols_res(df_corr$y,  data.frame(x2 = df_corr$x2))
+res_corr <- gridded_chi_squared(u = r_x1_x2_corr, v = r_y_x2_corr, K = GRID_K)
+
+# Plots
+p_clean <- plot_scatter_lm(r_x1_x2, r_y_x2, title = "Residuals - Interaction Fn (clean)")
+p_corr  <- plot_scatter_lm(r_x1_x2_corr, r_y_x2_corr, title = "Residuals - Interaction Fn (corrupted)")
+
+p_clean | p_corr
+```
+
+## 6. Independent Function
+
+```{r}
+# Clean Data
+x1 <- runif(SAMPLE_SIZE, -3, 3)
+x2 <- runif(SAMPLE_SIZE, -3, 3)
+y  <- 1.5 * x2 + rnorm(SAMPLE_SIZE, sd = 1)
+df_clean <- data.frame(x1 = x1, x2 = x2, y = y)
+
+# Corrupted Data
+out_res <- add_outliers(as.matrix(df_clean), fraction = OUTLIER_FRACTION, strength = OUTLIER_STRENGTH)
+df_corr <- as.data.frame(out_res$X_noisy)
+
+# Extract Clean FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2 <- get_ols_res(df_clean$x1, data.frame(x2 = df_clean$x2))
+r_y_x2  <- get_ols_res(df_clean$y,  data.frame(x2 = df_clean$x2))
+res_clean <- gridded_chi_squared(u = r_x1_x2, v = r_y_x2, K = GRID_K)
+
+# Extract Corrupted FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2_corr <- get_ols_res(df_corr$x1, data.frame(x2 = df_corr$x2))
+r_y_x2_corr  <- get_ols_res(df_corr$y,  data.frame(x2 = df_corr$x2))
+res_corr <- gridded_chi_squared(u = r_x1_x2_corr, v = r_y_x2_corr, K = GRID_K)
+
+# Plots
+p_clean <- plot_scatter_lm(r_x1_x2, r_y_x2, title = "Residuals - Independent Fn (clean)")
+p_corr  <- plot_scatter_lm(r_x1_x2_corr, r_y_x2_corr, title = "Residuals - Independent Fn (corrupted)")
+
+p_clean | p_corr
+```
+
+# Intuition
+
+The accuracy of the test depends directly on the sample size $N$.
+
+A standard rule of thumb for the $\chi^2$ test requires an expected count of at least 5 observations per cell. Following the grid dimension ranges evaluated by Cook (1996), which span from $2 \times 2$ to $10 \times 10$, the minimum recommended sample size $N$ for a $K \times K$ grid is given by:
+
+$$N_{\text{min}} = 5 \cdot K^2$$
+
+This yields the following thresholds across grid resolutions:
+
+-   **For** $K = 2$ ($2 \times 2$ grid): $N_{\text{min}} = 5 \cdot (2^2) = 20$
+-   **For** $K = 5$ ($5 \times 5$ grid): $N_{\text{min}} = 5 \cdot (5^2) = 125$
+-   **For** $K = 10$ ($10 \times 10$ grid): $N_{\text{min}} = 5 \cdot (10^2) = 500$
+
+Consequently, $N = 100$ falls short for grids where $K \ge 5$. On the other hand, $N = 1000$ easily exceeds the 500-observation threshold required for $10 \times 10$ grids, ensuring sufficient expected cell counts to test for uniformity.
+
+# Simulation
+
+To evaluate the sample size dependence of the gridded chi-squared test, a Monte Carlo simulation was conducted using two distinct sample sizes ($N = 100$ and $N = 1000$). These represent the previously established insufficient and sufficient conditions, respectively.
+
+```{r}
+# Sample size per iteration
+SAMPLE_SIZE <- 100
+
+# Number of Monte Carlo iterations
+REPETITIONS <- 100
+
+OUTLIER_FRACTION = 0.05
+OUTLIER_STRENGTH = 10.0
+
+relation_types <- c(
+  "linear", "quadratic", "cubic", "logarithmic", 
+  "exponential", "interaction", "independent"
+)
+
+# Loop through all 7 relation types
+sim_results_list <- lapply(relation_types, function(rel) {
+  sim <- run_chi2_simulation(
+    true_relation = rel,
+    repetitions = REPETITIONS,
+    sample_size = SAMPLE_SIZE,
+    outlier_fraction = OUTLIER_FRACTION,
+    outlier_strength = OUTLIER_STRENGTH,
+    grid_k = 10,
+    p_threshold = 0.05
+  )
+  
+  data.frame(
+    Relation = paste0(toupper(substr(rel, 1, 1)), substr(rel, 2, nchar(rel))),
+    Clean = sim$accuracy_clean,
+    Corrupted = sim$accuracy_corr
+  )
+})
+
+# Combine all results into one clean summary table
+sim_summary_df <- do.call(rbind, sim_results_list)
+
+print(sim_summary_df)
+plot_simulation_accuracy(sim_summary_df, SAMPLE_SIZE, REPETITIONS)
+
+```
+
+The low-sample-size simulation reveals that the cubic and interaction relationships are notably more sensitive than others. Because the gridded chi-squared approach disregards exact sample positioning, these plots, compounded by introduced outliers, visually mimic null plots, as the outliers disrupt the residual structure. Thus, the method primarily reinforces what can already be inferred via visual inspection.
+
+```{r}
+
+
+# Global Controls (Change sample size and iterations here)
+SAMPLE_SIZE <- 1000   # Sample size per iteration (n)
+REPETITIONS <- 100   # Number of Monte Carlo iterations
+
+relation_types <- c("linear", "quadratic", "cubic", "logarithmic", 
+                    "exponential", "interaction", "independent")
+
+# Loop through all 7 relation types
+sim_results_list <- lapply(relation_types, function(rel) {
+  sim <- run_chi2_simulation(
+    true_relation    = rel,
+    repetitions      = REPETITIONS,
+    sample_size      = SAMPLE_SIZE,
+    outlier_fraction = OUTLIER_FRACTION,
+    outlier_strength = OUTLIER_STRENGTH,
+    grid_k           = 10,
+    p_threshold      = 0.05
+  )
+  
+  data.frame(
+    Relation  = paste0(toupper(substr(rel, 1, 1)), substr(rel, 2, nchar(rel))),
+    Clean     = sim$accuracy_clean,
+    Corrupted = sim$accuracy_corr
+  )
+})
+
+# Combine all results into one clean summary table
+sim_summary_df <- do.call(rbind, sim_results_list)
+
+print(sim_summary_df)
+plot_simulation_accuracy(sim_summary_df, SAMPLE_SIZE, REPETITIONS)
+
+```
+
+As simulations confirm, scaling up the sample size resolves the anomalies in the cubic and interaction plots, rendering outliers less disruptive relative to the true signal. For instance, the interaction plot clearly reveals the expected bowtie shape at larger sample sizes, overcoming the method's baseline inefficiencies.
+
+Additionally, for independent relationships, misclassifications by the gridded chi-squared approach result in false positives (flagging irrelevant variables as relevant), leading to erroneous variable selection as described by Cook.
+
+# Explanation
+
+```{r}
+
+# Sample size per iteration
+SAMPLE_SIZE <- 100
+
+# Number of Monte Carlo iterations
+REPETITIONS <- 20
+
+# Outlier fractions to evaluate
+outlier_fractions <- c(0.05, 0.10, 0.15, 0.20)
+
+# Loop through all outlier fractions for the interaction relation type
+sim_results_list <- lapply(outlier_fractions, function(frac) {
+  sim <- run_chi2_simulation(
+    true_relation   = "interaction",
+    repetitions     = REPETITIONS,
+    sample_size     = SAMPLE_SIZE,
+    outlier_fraction = frac,
+    outlier_strength = 5.0,
+    grid_k           = 10,
+    p_threshold      = 0.05
+  )
+  
+  data.frame(
+    Outlier_Fraction = paste0(frac * 100, "%"),
+    Clean            = sim$accuracy_clean,
+    Corrupted        = sim$accuracy_corr
+  )
+})
+
+# Combine all results into one summary table
+sim_summary_df <- do.call(rbind, sim_results_list)
+
+cat(paste0("Sample size: ", SAMPLE_SIZE, "\n"))
+cat(paste0("Accuracy %\n"))
+print(sim_summary_df)
+
+
+```
+
+Based on the simulation results, the absolute count of outliers is not a decisive factor for variable selection; with a sufficiently large sample size, the number of outliers exerts virtually no effect on the outcomes. For this analysis, focus was restricted to the interaction plot, as it demonstrated the highest sensitivity to injected outliers, which were generated by displacing the original data points by $\pm 5$ (or the specified `outlier_strength`).
+
+```{r}
+
+# Sample size per iteration
+SAMPLE_SIZE <- 1000
+
+# Number of Monte Carlo iterations
+REPETITIONS <- 20
+
+# Outlier fractions to evaluate
+outlier_fractions <- c(0.05, 0.10, 0.15, 0.20)
+
+# Loop through all outlier fractions for the interaction relation type
+sim_results_list <- lapply(outlier_fractions, function(frac) {
+  sim <- run_chi2_simulation(
+    true_relation   = "interaction",
+    repetitions     = REPETITIONS,
+    sample_size     = SAMPLE_SIZE,
+    outlier_fraction = frac,
+    outlier_strength = 5.0,
+    grid_k           = 10,
+    p_threshold      = 0.05
+  )
+  
+  data.frame(
+    Outlier_Fraction = paste0(frac * 100, "%"),
+    Clean            = sim$accuracy_clean,
+    Corrupted        = sim$accuracy_corr
+  )
+})
+
+# Combine all results into one summary table
+sim_summary_df <- do.call(rbind, sim_results_list)
+
+cat(paste0("Sample size: ", SAMPLE_SIZE, "\n"))
+cat(paste0("Accuracy %\n"))
+print(sim_summary_df)
+
+```
+
+```{r}
+
+set.seed(123)
+SAMPLE_SIZE <- 100
+# Clean Data
+x1 <- runif(SAMPLE_SIZE, -2, 2)
+x2 <- runif(SAMPLE_SIZE, -2, 2)
+y  <- 2 * (x1 * x2) + 1.5 * x2 + rnorm(SAMPLE_SIZE, sd = 0.5)
+df_clean <- data.frame(x1 = x1, x2 = x2, y = y)
+
+# Corrupted Data
+out_res <- add_outliers(as.matrix(df_clean), fraction = 0.6, strength = 5.)
+df_corr <- as.data.frame(out_res$X_noisy)
+
+# Extract Clean FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2 <- get_ols_res(df_clean$x1, data.frame(x2 = df_clean$x2))
+r_y_x2  <- get_ols_res(df_clean$y,  data.frame(x2 = df_clean$x2))
+res_clean <- gridded_chi_squared(u = r_x1_x2, v = r_y_x2, K = GRID_K)
+
+# Extract Corrupted FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2_corr <- get_ols_res(df_corr$x1, data.frame(x2 = df_corr$x2))
+r_y_x2_corr  <- get_ols_res(df_corr$y,  data.frame(x2 = df_corr$x2))
+res_corr <- gridded_chi_squared(u = r_x1_x2_corr, v = r_y_x2_corr, K = GRID_K)
+
+# Plots
+p_clean <- plot_scatter_lm(r_x1_x2, r_y_x2, title = "Residuals - Interaction Fn (clean)")
+p_corr  <- plot_scatter_lm(r_x1_x2_corr, r_y_x2_corr, title = "Residuals - Interaction Fn (corrupted)")
+
+p_clean | p_corr
+
+
+```
+
+```{r}
+
+set.seed(123)
+SAMPLE_SIZE <- 1000
+
+# Clean Data
+x1 <- runif(SAMPLE_SIZE, -2, 2)
+x2 <- runif(SAMPLE_SIZE, -2, 2)
+y  <- 2 * (x1 * x2) + 1.5 * x2 + rnorm(SAMPLE_SIZE, sd = 0.5)
+df_clean <- data.frame(x1 = x1, x2 = x2, y = y)
+
+# Corrupted Data
+out_res <- add_outliers(as.matrix(df_clean), fraction = 0.6, strength = 5.)
+df_corr <- as.data.frame(out_res$X_noisy)
+
+# Extract Clean FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2 <- get_ols_res(df_clean$x1, data.frame(x2 = df_clean$x2))
+r_y_x2  <- get_ols_res(df_clean$y,  data.frame(x2 = df_clean$x2))
+res_clean <- gridded_chi_squared(u = r_x1_x2, v = r_y_x2, K = GRID_K)
+
+# Extract Corrupted FWL Residuals & Gridded Chi-Squared Test
+r_x1_x2_corr <- get_ols_res(df_corr$x1, data.frame(x2 = df_corr$x2))
+r_y_x2_corr  <- get_ols_res(df_corr$y,  data.frame(x2 = df_corr$x2))
+res_corr <- gridded_chi_squared(u = r_x1_x2_corr, v = r_y_x2_corr, K = GRID_K)
+
+# Plots
+p_clean <- plot_scatter_lm(r_x1_x2, r_y_x2, title = "Residuals - Interaction Fn (clean)")
+p_corr  <- plot_scatter_lm(r_x1_x2_corr, r_y_x2_corr, title = "Residuals - Interaction Fn (corrupted)")
+
+p_clean | p_corr
+```
+
+Further investigation reveals that the absolute count of outliers does not critically influence variable selection, as the residual plots largely preserve their underlying structural integrity. Due to the injection mechanism, where outliers are generated via $\text{original} \pm \text{outlier\_strength}$, additional clusters frequently emerge that mirror the shape of the original relationship. When outliers are sufficiently large and remain distinct from the main body of data, multiple instances of the same structural shape appear with varying densities, provided the outlier fraction and sample size are sufficiently large.
+
+Although empirical evidence indicates that variable selection can occasionally fail, such outcomes manifest exclusively under highly restrictive conditions. The contamination must be introduced in a manner that forces the residual plot to appear entirely uncorrelated. For simple linear relationships, achieving this requires an outlier fraction so extreme that the contaminated observations would scarcely be recognizable as noise. For more complex structures, such as interaction terms, the noise must be deliberately engineered to replicate a null plot. While this is theoretically attainable under synthetic settings with lower outlier ratios and specialized noise functions, the practical likelihood of such precise, adversarial data corruption occurring in real-world datasets remains questionable, if not entirely implausible.
+
+A detailed empirical investigation regarding the specific influence of outliers on the residual plots can be found in the `fwl_noise_effects` notebook.

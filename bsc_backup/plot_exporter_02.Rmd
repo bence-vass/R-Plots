@@ -1,0 +1,304 @@
+---
+title: "Subspace Plot"
+output:
+  pdf_document:
+    extra_dependencies: ["amsmath", "amssymb"]
+  html_document: default
+editor_options: 
+  markdown: 
+    wrap: 72
+---
+
+\`\`\`{r setup, include=FALSE} library(tikzDevice)
+
+options( tikzLatexPackages = c( getOption("tikzLatexPackages"),
+"\\usepackage{amsmath}", "\\usepackage{amssymb}" ) )
+
+```{r setup, include=FALSE}
+
+options(
+  tikzLatexPackages = c(
+    getOption("tikzLatexPackages"),
+    r"(\usepackage{amsmath})",
+    r"(\usepackage{amssymb})"
+  )
+)
+
+# Legend string with raw string syntax (single backslashes work as-is):
+lbl <- r"($\bigcap \mathcal{S}_{\text{drs}} = \mathcal{S}(\mathbf{A}) = \operatorname{span}\left\{\begin{pmatrix} 1 \\ 1 \end{pmatrix}\right\}$)"
+
+```
+
+```{r}
+
+library(cellWise)
+
+# Visible bivariate dataset (n = 12, p = 2)
+X_biv <- matrix(c(
+  # Clean correlated rows (x2 ~ 1.5 * x1)
+   1.0,  1.5,
+   2.0,  3.0,
+   3.0,  4.5,
+   4.0,  6.0,
+   5.0,  7.5,
+   6.0,  9.0,
+   7.0, 10.5,
+   8.0, 12.0,
+  # Row 9: univariate outlier on x1
+  18.0,  3.0,
+  # Row 10: univariate outlier on x2
+   2.0, 22.0,
+  # Row 11: hidden bivariate/cellwise outlier on x2 (x1 = 6 -> x2 ~ 9, but x2 = 1)
+   6.0,  1.0,
+  # Row 12: strong row-wise / joint outlier
+  16.0, -12.0
+), ncol = 2, byrow = TRUE)
+
+colnames(X_biv) <- c("x1", "x2")
+rownames(X_biv) <- paste0("Row_", seq_len(nrow(X_biv)))
+
+ddc_out <- DDC(X_biv, DDCpars = list(silent = TRUE))
+
+cutoff <- sqrt(qchisq(0.99, df = 1)) # ~ 2.576 for default tolProb = 0.99
+
+# Step 1: Univariate standardized values (already standardized by DDC)
+univ_flagged <- abs(ddc_out$Z) > cutoff
+
+# Step 2: After bivariate estimation (standardized residuals & cellwise flags)
+biv_flagged <- matrix(
+  FALSE,
+  nrow = nrow(X_biv),
+  ncol = ncol(X_biv),
+  dimnames = dimnames(X_biv)
+)
+if (length(ddc_out$indcells) > 0) {
+  if (is.matrix(ddc_out$indcells) && ncol(ddc_out$indcells) == 2) {
+    biv_flagged[ddc_out$indcells] <- TRUE
+  } else {
+    biv_flagged[as.integer(ddc_out$indcells)] <- TRUE
+  }
+}
+
+# Summary table per row
+summary_tbl <- data.frame(
+  x1 = X_biv[, 1],
+  x2 = X_biv[, 2],
+  Z_x1 = round(ddc_out$Z[, 1], 2),
+  Z_x2 = round(ddc_out$Z[, 2], 2),
+  univ_flag_x1 = univ_flagged[, 1],
+  univ_flag_x2 = univ_flagged[, 2],
+  Xest_x1 = round(ddc_out$Xest[, 1], 2),
+  Xest_x2 = round(ddc_out$Xest[, 2], 2),
+  stdRes_x1 = round(ddc_out$stdResid[, 1], 2),
+  stdRes_x2 = round(ddc_out$stdResid[, 2], 2),
+  cell_flag_x1 = biv_flagged[, 1],
+  cell_flag_x2 = biv_flagged[, 2],
+  Ti = round(ddc_out$Ti, 2),
+  row_flag = seq_len(nrow(X_biv)) %in% ddc_out$indrows
+)
+
+print(summary_tbl)
+print(ddc_out$robcors)
+print(ddc_out$indcells)
+print(ddc_out$indrows)
+
+par(mfrow = c(1, 2))
+
+# Step 1: Initial standardized space Z with marginal cutoffs
+plot(
+  ddc_out$Z[, 1], ddc_out$Z[, 2],
+  pch = 19, col = "steelblue",
+  xlab = "Z[, 1] (standardized x1)",
+  ylab = "Z[, 2] (standardized x2)",
+  main = "Step 1: Univariate Standardized (Z)"
+)
+text(ddc_out$Z[, 1], ddc_out$Z[, 2], labels = seq_len(nrow(X_biv)), pos = 3, cex = 0.8)
+abline(v = c(-cutoff, cutoff), h = c(-cutoff, cutoff), lty = 2, col = "firebrick")
+
+# Step 2: Standardized residuals after bivariate estimation
+plot(
+  ddc_out$stdResid[, 1], ddc_out$stdResid[, 2],
+  pch = ifelse(seq_len(nrow(X_biv)) %in% ddc_out$indrows, 17, 19),
+  col = ifelse(seq_len(nrow(X_biv)) %in% ddc_out$indrows, "firebrick", "darkgreen"),
+  xlab = "stdResid[, 1]",
+  ylab = "stdResid[, 2]",
+  main = "Step 2: Bivariate stdResid & Row Flags"
+)
+text(ddc_out$stdResid[, 1], ddc_out$stdResid[, 2], labels = seq_len(nrow(X_biv)), pos = 3, cex = 0.8)
+abline(v = c(-cutoff, cutoff), h = c(-cutoff, cutoff), lty = 2, col = "firebrick")
+
+```
+
+```{r}
+library(MASS)
+library(cellWise)
+library(ggplot2)
+library(patchwork)
+
+set.seed(42)
+
+# 1. Generate non-negative correlated clean data (20 samples x 10 features: x1..x10)
+n <- 20
+p <- 10
+mu <- rep(2, p)
+rho <- 0.7
+Sigma <- rho^abs(outer(1:p, 1:p, "-"))
+
+raw_mat <- MASS::mvrnorm(n = n, mu = mu, Sigma = Sigma)
+X_true <- matrix(pmax(0, as.vector(raw_mat)), nrow = n, ncol = p)
+colnames(X_true) <- paste0("x", seq_len(p))
+
+# Inject positive cellwise outliers so corrupted values stay >= 0
+X_corrupted <- X_true
+n_outliers <- 15
+outlier_idx <- sample(seq_len(n * p), size = n_outliers)
+X_corrupted[outlier_idx] <- X_corrupted[outlier_idx] + runif(n_outliers, 8, 15)
+
+# Clean corrupted data with DDC and compute non-negative difference
+ddc_res <- cellWise::DDC(X_corrupted, DDCpars = list(silent = TRUE))
+X_diff <- abs(X_true - ddc_res$Ximp)
+
+# Shared non-negative grayscale scale [0, max] across all three panels
+shared_limits <- c(0, max(c(X_true, X_corrupted, X_diff), na.rm = TRUE))
+
+plot_heatmap <- function(mat, title, fill_limits) {
+  mat <- as.matrix(mat)
+  df <- expand.grid(
+    Row = factor(seq_len(nrow(mat)), levels = rev(seq_len(nrow(mat)))),
+    Col = factor(colnames(mat), levels = colnames(mat))
+  )
+  df$Value <- as.vector(mat)
+
+  ggplot(df, aes(x = Col, y = Row, fill = Value)) +
+    geom_tile(color = "grey75", linewidth = 0.25) +
+    coord_fixed(ratio = 1) +
+    scale_fill_gradient(
+      low = "white",
+      high = "black",
+      limits = fill_limits,
+      na.value = "grey50"
+    ) +
+    labs(title = title, x = NULL, y = NULL, fill = "Value") +
+    theme_bw(base_size = 10) +
+    theme(
+      plot.title = element_text(face = "bold", size = 10.5),
+      axis.text.x = element_text(angle = 45, hjust = 1, size = 8),
+      axis.text.y = element_text(size = 7.5),
+      panel.grid = element_blank()
+    )
+}
+
+p1_clean <- plot_heatmap(X_true, title = "1. Clean (X_true)", fill_limits = shared_limits)
+p2_corr <- plot_heatmap(X_corrupted, title = "2. Corrupted (X_corrupted)", fill_limits = shared_limits)
+p3_diff <- plot_heatmap(X_diff, title = "3. Imputed Diff (|X_true - Ximp|)", fill_limits = shared_limits)
+
+# Place all three panels side-by-side in one row with a single shared legend
+(p1_clean + p2_corr + p3_diff) +
+  plot_layout(nrow = 1, guides = "collect")
+```
+
+```{r}
+library(ggplot2)
+library(patchwork)
+
+# Toy residual matrix (n = 6 observations, d = 3 variables)
+# Obs 1-3: clean
+# Obs 4: single extreme cellwise outlier in var 1 (r_41 = 4.2) -> cell flagged, row NOT flagged
+# Obs 5: moderate shift across all 3 variables -> no single cell > c, row IS flagged
+# Obs 6: clean
+R <- matrix(
+  c( 0.4, -0.6,  0.2,
+    -0.8,  0.3, -0.5,
+     0.1,  0.7, -0.3,
+     4.2,  0.2, -0.1,
+     2.1,  2.2, -2.0,
+    -0.3,  0.4,  0.5),
+  nrow = 6, byrow = TRUE
+)
+
+n <- nrow(R)
+d <- ncol(R)
+c_cut <- sqrt(qchisq(0.99, df = 1)) # ~2.576
+
+# Compute rowwise scores T_i = (1/d) * sum_j F(r_ij^2), where F is chi-square(1) CDF
+F_mat <- pchisq(R^2, df = 1)
+T_raw <- rowMeans(F_mat)
+
+# Standardize T_i robustly (median + MAD as simple example of robLoc / robScale)
+T_loc <- median(T_raw)
+T_scale <- mad(T_raw)
+T_std <- (T_raw - T_loc) / T_scale
+
+# Long data frame for Left Panel
+df_cells <- expand.grid(obs = factor(1:n), var = paste0("Var ", 1:d))
+df_cells$abs_r <- as.vector(abs(R))
+df_cells$flagged <- df_cells$abs_r > c_cut
+
+# Data frame for Right Panel
+df_rows <- data.frame(
+  obs = factor(1:n),
+  T_std = T_std,
+  flagged = T_std > c_cut
+)
+
+# Left panel: Lollipop plot of |r_ij|
+p_left <- ggplot(df_cells, aes(x = obs, y = abs_r, color = var, shape = flagged)) +
+  geom_segment(
+    aes(xend = obs, y = 0, yend = abs_r),
+    position = position_dodge(width = 0.55),
+    linewidth = 0.6
+  ) +
+  geom_point(
+    position = position_dodge(width = 0.55),
+    size = 3
+  ) +
+  geom_hline(yintercept = c_cut, linetype = "dashed", color = "firebrick") +
+  annotate("text", x = 0.6, y = c_cut + 0.18, label = "cutoff c",
+           color = "firebrick", hjust = 0, size = 3.3) +
+  scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17),
+                     labels = c("Clean", "Cellwise outlier")) +
+  labs(
+    title = "Cellwise Standardized Residuals",
+    x = "Observation i",
+    y = expression("|" * r[ij] * "|"),
+    color = "Variable",
+    shape = NULL
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "bottom")
+
+# Right panel: Standardized rowwise score T_i
+p_right <- ggplot(df_rows, aes(x = obs, y = T_std, fill = flagged)) +
+  geom_col(width = 0.55) +
+  geom_hline(yintercept = c_cut, linetype = "dashed", color = "firebrick") +
+  annotate("text", x = 0.6, y = c_cut + 0.25, label = "cutoff c",
+           color = "firebrick", hjust = 0, size = 3.3) +
+  scale_fill_manual(values = c(`FALSE` = "steelblue", `TRUE` = "firebrick"),
+                    labels = c("Clean row", "Rowwise outlier")) +
+  labs(
+    title = expression("Standardized Rowwise Score " * T[i]),
+    x = "Observation i",
+    y = expression("Standardized " * T[i]),
+    fill = NULL
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "bottom")
+
+p_left + p_right
+
+```
+
+```{r}
+library(MASS); set.seed(12345)
+n <- 10; d <- 5
+A <- matrix(0.9, d, d); diag(A) = 1
+x <- mvrnorm(n, rep(0,d), A)
+x[sample(1:(n * d), 10, FALSE)] <- NA
+x[sample(1:(n * d), 10, FALSE)] <- 10
+x[sample(1:(n * d), 10, FALSE)] <- -10
+x <- cbind(1:n, x)
+DDCx <- DDC(x)
+cellMap(DDCx$stdResid)
+
+DDCx$stdResid
+```

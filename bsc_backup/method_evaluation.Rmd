@@ -1,0 +1,243 @@
+---
+title: "method_evaluation"
+output:
+  pdf_document: 
+    latex_engine: xelatex
+  html_document: default
+---
+
+```{r}
+source("./plots/scatter.R")
+source("./methods/utils.R")
+source("./methods/perturbation.R")
+source("./methods/gridded_chi_squared.R")
+source("./simulations/chi2_robustness.R")
+source("./simulations/friedman.R")
+source("./plots/robustness.R")
+
+library(mlbench)
+library(cellWise)
+```
+
+## 1. Data Generation
+
+The `mlbench.friedman1` function generates a simulated regression data set. It constructs 10 independent feature variables uniformly distributed on the interval [0,1]. Only the first 5 variables are used in the true underlying model; the remaining 5 are pure noise variables.
+
+The underlying equation is:
+
+$$ y=10sin(πx1​x2​)+20(x3​−0.5)2+10x4​+5x5​+ϵ $$
+
+Where ϵ represents independent standard normal noise, $ϵ∼N(0,σ2)$.
+
+```{r}
+set.seed(1)
+SAMPLE_SIZE = 100
+FRIEDMAN_SD = 1
+
+# Generate Friedman 1 data
+friedman_data <- mlbench.friedman1(n = SAMPLE_SIZE, sd = FRIEDMAN_SD)
+y_true <- as.matrix(friedman_data$y)
+X_true <- as.matrix(friedman_data$x)
+```
+
+## 2. Introduce Outliers
+
+```{r}
+
+
+
+# Inject 5% outliers with strength 5
+res_corrupted <- add_outliers(X_true, fraction = 0.05, strength = 5)
+X_corrupted <- res_corrupted$X_noisy
+X_diff <- X_corrupted - X_true
+shared_limits <- range(c(X_true, X_corrupted), na.rm = TRUE)
+
+```
+
+```{r}
+
+# Generate individual heatmaps with a shared color scale range
+p_clean <- plot_heatmap(X_true, title = "Clean Data", fill_limits = shared_limits)
+p_noisy <- plot_heatmap(X_corrupted, title = "Noisy Data", fill_limits = shared_limits)
+p_diff  <- plot_heatmap(X_diff, title = "Difference", fill_limits = shared_limits)
+
+
+p_combined <- (p_clean | p_noisy | p_diff) + 
+  plot_layout(guides = "collect", axis_titles = "collect") & 
+  labs(x = "Feature", y = "Observation") &
+  scale_fill_gradient2(
+    low = "steelblue",
+    mid = "white",
+    high = "firebrick",
+    midpoint = 0,
+    limits = shared_limits,
+    na.value = "white"
+  ) &
+  theme_bw() &
+  theme(
+    legend.position = "right",
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    panel.grid = element_blank()
+  )
+
+print(p_combined)
+
+ggsave(filename = "heatmap_comparison.png", plot = p_combined,
+       width = 12, height =10, units = "in", dpi = 300)
+```
+
+```{r, fig.width=12, fig.height=10, fig.align='center'}
+
+
+# Generate individual grayscale heatmaps with a shared color scale range
+p_clean <- plot_heatmap(X_true, title = "(a) Clean Data", fill_limits = shared_limits) +
+  scale_fill_gradient2(low = "black", mid = "gray95", high = "gray25",
+                       midpoint = 0, limits = shared_limits, name = "Value") +
+  theme_bw()
+
+p_noisy <- plot_heatmap(X_corrupted, title = "(b) Noisy Data", fill_limits = shared_limits) +
+  scale_fill_gradient2(low = "black", mid = "gray95", high = "gray25",
+                       midpoint = 0, limits = shared_limits, name = "Value") +
+  theme_bw()
+
+p_diff  <- plot_heatmap(X_diff, title = "(c) Difference", fill_limits = shared_limits) +
+  scale_fill_gradient2(low = "black", mid = "gray95", high = "gray25",
+                       midpoint = 0, limits = shared_limits, name = "Value") +
+  theme_bw()
+
+# Combine plots and collect legends into a single unified scale
+p_combined <- (p_clean | p_noisy | p_diff) + 
+  plot_layout(guides = "collect") & 
+  theme(
+    legend.position = "right",
+    plot.title = element_text(hjust = 0.5, face = "bold")
+  )
+
+print(p_combined)
+
+ggsave(filename = "heatmap_comparison_bw.png", plot = p_combined,
+       width = 12, height =10, units = "in", dpi = 300)
+```
+
+# Data Impuatiaton, removeing of noice
+
+```{r}
+
+res_imputed = DDC(X_corrupted)
+X_imputed = res_imputed$Ximp
+colnames(X_imputed) = colnames(X_true)
+
+```
+
+```{r, fig.width=14, fig.height=12,}
+
+# 1. Define high-visibility theme with explicit ggplot2::margin namespace
+large_plot_theme <- theme(
+  plot.title        = element_text(size = 16, face = "bold", margin = ggplot2::margin(b = 10)),
+  axis.title        = element_text(size = 13, face = "bold"),
+  axis.text.x       = element_text(size = 11, angle = 45, hjust = 1, face = "bold"),
+  axis.text.y       = element_blank(),
+  axis.ticks.y      = element_blank(),
+  legend.title      = element_text(size = 12, face = "bold"),
+  legend.text       = element_text(size = 11),
+  legend.key.height = unit(1.5, "cm"),
+  legend.key.width  = unit(0.6, "cm"),
+  plot.margin       = ggplot2::margin(10, 10, 10, 10)
+)
+
+# 2. Shared scale limits & difference calculation
+data_limits <- range(c(X_true, X_corrupted, X_imputed), na.rm = TRUE)
+X_diff      <- abs(X_true - X_imputed)
+
+# 3. Build heatmaps
+p1_orig <- plot_heatmap(X_true, title = "1. Original Data (X_true)", fill_limits = data_limits) + large_plot_theme
+p2_corr <- plot_heatmap(X_corrupted, title = "2. Corrupted Data (X_corrupted)", fill_limits = data_limits) + large_plot_theme
+p3_imp  <- plot_heatmap(X_imputed, title = "3. Imputed Data (X_imputed)", fill_limits = data_limits) + large_plot_theme
+
+p4_diff <- plot_heatmap(
+  X_diff, 
+  title = "4. Absolute Error (|X_true - X_imputed|)",
+  fill_limits = data_limits,
+) + large_plot_theme
+
+# 4. Combine into a 2x2 grid and render at full width
+(p1_orig + p2_corr) / (p3_imp + p4_diff) + 
+  plot_layout(guides = "collect")
+```
+
+# Example
+
+```{r}
+
+source("./methods/selection.R")
+
+select_variables_w_gridded_chi(y_true, X_true, variableToPlot=c("V1"))
+
+
+```
+
+```{r}
+
+select_variables_w_gridded_chi(y_true, X_corrupted, variableToPlot=c("V1"))
+
+
+
+```
+
+```{r}
+
+select_variables_w_gridded_chi(y_true, X_imputed, variableToPlot=c("V1"))
+
+
+
+```
+
+# Simulation
+
+why tpr low? investigate there, what happens with residuals, what happens when have outliers
+
+```{r}
+
+
+
+
+res_h <- run_friedman_feature_selection_simulation(
+  repetitions = 100,
+  sample_size = 100,
+  outlier_fraction = 0.05,
+  outlier_strength = 5.0,
+)
+
+res_h$summary
+
+```
+
+not to interssing
+
+why tpr 100?
+
+why the corrupted tpr?
+
+accuracy not isseu on larger sample size, increase outlier to 10%, sim what is most reliable , make reproducable
+
+what parts of the analysis important
+
+mayabe more sophistiacated contaimaination , cellWise package - contamiantion method
+
+devide simualtion in to two
+
+-   robustness (when its not robust ...)
+
+-   robusttified how is it compared to the orignal method
+
+```{r}
+
+res_h <- run_friedman_feature_selection_simulation(
+  repetitions = 100,
+  sample_size = 1000,
+  outlier_fraction = 0.05,
+  outlier_strength = 5.0,
+)
+
+res_h$summary
+```

@@ -1,0 +1,191 @@
+---
+title: "test_create_contingency_table"
+output: html_document
+---
+
+```{r}
+source("../methods/utils.R")
+```
+
+# Case 1: Numerical
+
+```{r}
+
+# A straight line with one outlier so the counts occupy the top-right,
+# middle-middle, and bottom-left positions of the returned table.
+u_num <- seq(10, 90, 10)
+v_num <- 10 * u_num
+
+u_num <- c(u_num, 80)
+v_num <- c(v_num, 200)
+
+cat("Contingency Table (k = 3):\n")
+tbl_k3 <- create_contingency_table(
+  u = u_num, 
+  v = v_num, 
+  k = 3, 
+  plotFLAG = TRUE, 
+  printTableFlag = TRUE
+)
+
+plot(u_num, v_num)
+
+stopifnot(sum(tbl_k3) == 10)
+# Top-left cell should remain empty
+stopifnot(tbl_k3[1, 1] == 0)
+# Top-right cell should be filled by the main diagonal trend
+stopifnot(tbl_k3[1, 3] == 3)
+# Middle-middle cell should still be filled
+stopifnot(tbl_k3[2, 2] == 3)
+# Bottom-left cell should remain empty
+stopifnot(tbl_k3[3, 1] == 3)
+# The outlier lands in the bottom-right cell
+stopifnot(tbl_k3[3, 3] == 1)
+# The remaining off-diagonal cells stay empty
+stopifnot(tbl_k3[1, 2] == 0)
+stopifnot(tbl_k3[2, 1] == 0)
+stopifnot(tbl_k3[2, 3] == 0)
+stopifnot(tbl_k3[3, 2] == 0)
+
+
+```
+
+# Case 2: Categorical
+
+```{r}
+# 10 points across an asymmetric 2x3 factor layout so the occupied cells
+# are clearly in the top-left, top-middle, top-right, bottom-left, and
+# bottom-middle positions of the returned table.
+u_cat <- factor(c("Low", "Low", "Low", "Med", "Med", "Med", "High", "High", "High", "High"), 
+                levels = c("Low", "Med", "High"))
+v_cat <- factor(c("Fail", "Fail", "Pass", "Fail", "Pass", "Pass", "Pass", "Pass", "Pass", "Pass"), 
+                levels = c("Fail", "Pass"))
+
+cat("Contingency Table (Pure Categorical 2x3):\n")
+tbl_cat <- create_contingency_table(
+  u = u_cat, 
+  v = v_cat, 
+  plotFLAG = TRUE, 
+  printTableFlag = TRUE
+)
+
+plot(as.numeric(u_cat), as.numeric(v_cat))
+
+# Total count
+stopifnot(sum(tbl_cat) == 10)
+
+# Exact matrix dimensions check (2 rows, 3 columns)
+stopifnot(dim(tbl_cat) == c(2, 3))
+
+# Explicit cell checks using the returned row/column orientation
+stopifnot(tbl_cat[1, 1] == 1)  # Top-left: Pass, Low
+stopifnot(tbl_cat[1, 2] == 2)  # Top-middle: Pass, Med
+stopifnot(tbl_cat[1, 3] == 4)  # Top-right: Pass, High
+stopifnot(tbl_cat[2, 1] == 2)  # Bottom-left: Fail, Low
+stopifnot(tbl_cat[2, 2] == 1)  # Bottom-middle: Fail, Med
+stopifnot(tbl_cat[2, 3] == 0)  # Bottom-right: Fail, High
+
+
+```
+
+# Case 3: Mixed
+
+## Numeric U, Categorical V
+
+```{r}
+# 9 points arranged so the filled cells are the top-left,
+# middle-middle, and bottom-right positions of the returned table.
+u_mix <- c(10, 15, 20, 40, 45, 50, 70, 80, 90)
+v_mix <- factor(
+  c("Low_Risk", "Low_Risk", "Low_Risk", 
+    "Low_Risk", "Med_Risk", "Med_Risk", 
+    "High_Risk", "High_Risk", "High_Risk"),
+  levels = c("High_Risk", "Med_Risk", "Low_Risk")
+)
+
+cat("Contingency Table (Mixed Case, k = 3):\n")
+tbl_mix <- create_contingency_table(
+  u = u_mix, 
+  v = v_mix, 
+  k = 3, 
+  plotFLAG = TRUE, 
+  printTableFlag = TRUE
+)
+
+plot(u_mix, as.numeric(v_mix))
+
+stopifnot(sum(tbl_mix) == 9)
+stopifnot(dim(tbl_mix) == c(3, 3))
+
+# Rows are ordered from top to bottom as Low_Risk, Med_Risk, High_Risk.
+# Top-left cell: Low_Risk in the first bin
+stopifnot(tbl_mix[1, 1] == 3)
+# Middle-middle cell: Med_Risk in the second bin
+stopifnot(tbl_mix[2, 2] == 2)
+# Bottom-right cell: High_Risk in the third bin
+stopifnot(tbl_mix[3, 3] == 3)
+# The remaining cells stay empty
+stopifnot(tbl_mix[1, 2] == 1)
+stopifnot(tbl_mix[1, 3] == 0)
+stopifnot(tbl_mix[2, 1] == 0)
+stopifnot(tbl_mix[2, 3] == 0)
+stopifnot(tbl_mix[3, 1] == 0)
+stopifnot(tbl_mix[3, 2] == 0)
+
+
+```
+
+## Numeric V, Categorical U
+
+```{r}
+# 10 points arranged so one group contributes to an off-diagonal cell,
+# making the pattern clearly not follow the diagonal in the returned table.
+u_swapped <- factor(
+  c("Group1", "Group1", "Group1", 
+    "Group2", "Group2", "Group2", 
+    "Group3", "Group3", "Group3", "Group3"),
+  levels = c("Group1", "Group2", "Group3")
+)
+v_swapped <- c(10, 15, 20, 40, 45, 80, 70, 80, 90, 95)
+
+cat("Contingency Table (Mixed Swapped, k = 3):\n")
+tbl_swapped <- create_contingency_table(
+  u = u_swapped, 
+  v = v_swapped, 
+  k = 3, 
+  plotFLAG = TRUE, 
+  printTableFlag = TRUE
+)
+
+plot(as.numeric(u_swapped), v_swapped)
+
+stopifnot(sum(tbl_swapped) == 10)
+stopifnot(dim(tbl_swapped) == c(3, 3))
+
+# Rows are ordered from top to bottom as high V to low V.
+# The off-diagonal pattern should be visible in the top row.
+stopifnot(tbl_swapped[1, 1] == 0)
+stopifnot(tbl_swapped[2, 2] == 2)
+stopifnot(tbl_swapped[1, 3] == 4)
+stopifnot(tbl_swapped[3, 1] == 3)
+# One point is intentionally placed in an off-diagonal cell
+stopifnot(tbl_swapped[1, 2] == 1)
+# The remaining cells stay empty
+stopifnot(tbl_swapped[2, 3] == 0)
+stopifnot(tbl_swapped[2, 1] == 0)
+stopifnot(tbl_swapped[3, 2] == 0)
+stopifnot(tbl_swapped[3, 3] == 0)
+
+```
+
+# Zero Variance
+
+```{r}
+
+# Expected to FAIL
+tryCatch({
+  create_contingency_table(u = c(1, 2, 3, 4), v = c(10, 10, 10, 10))
+}, error = function(e) {
+  cat("Successfully caught expected error:", e$message, "\n")
+})
+```

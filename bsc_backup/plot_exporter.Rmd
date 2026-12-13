@@ -1,0 +1,1194 @@
+---
+title: "plot_exporter"
+output: html_document
+---
+
+```{r}
+source("./plots/scatter.R")
+source("./methods/utils.R")
+source("./methods/perturbation.R")
+source("./methods/gridded_chi_squared.R")
+source("./simulations/chi2_robustness.R")
+source("./simulations/friedman.R")
+source("./plots/robustness.R")
+
+library(mlbench)
+library(cellWise)
+```
+
+\
+
+```{r}
+set.seed(42)
+n <- 200
+x1 <- runif(n, -10, 10)
+x2 <- rnorm(n, mean = 0, sd = 1)
+
+# Response with non-linear dependence on x1 and linear dependence on x2
+y <- 0.5 * x1^2 + 3.0 * x2 + rnorm(n, mean = 0, sd = 1)
+
+
+
+e12 <- get_ols_res(x2, x1)
+ey2 <- get_ols_res(y, x1)
+
+plot(e12, ey2)
+```
+
+Let $n = 100$ denote the sample size. The independent predictor variables $X_1$ and $X_2$ are generated as: \begin{align*}
+    X_1 &\sim \text{Uniform}(-10, 10), \\
+    X_2 &\sim \mathcal{N}(0, 1),
+\end{align*} where $X_1 \perp \!\! \perp X_2$. The continuous response variable $Y$ is governed by a non-linear quadratic relationship with $X_1$ and a linear term in $X_2$: \begin{equation}
+    Y = \frac{1}{2} X_1^2 + 0.8 X_2 + \varepsilon, \quad \varepsilon \sim \mathcal{N}(0, 9),
+\end{equation} where the additive residual noise $\varepsilon$ is independent of both $X_1$ and $X_2$.
+
+$X_1 \sim \text{Uniform}(-10, 10)$, $X_2 \sim \mathcal{N}(0, 1)$, and $Y = 0.5 X_1^2 + 0.8 X_2 + \varepsilon$ with $\varepsilon \sim \mathcal{N}(0, 3^2)$ for $n = 100$.
+
+```{r, fig.width=8, fig.height=8, fig.align='center'}
+# 1. Setup Data Generation (x1 and x2 independent)
+set.seed(42)
+n <- 100
+x1 <- runif(n, -10, 10)
+x2 <- rnorm(n, mean = 0, sd = 1) # Independent covariate
+
+# Response with non-linear (quadratic) dependence on x1
+y <- 0.5 * x1^2 + 0.8 * x2 + rnorm(n, mean = 0, sd = 3)
+
+e12 <- get_ols_res(x1, x2)
+ey2 <- get_ols_res(y, x2)
+
+# Fix uniform scale across all 4 subplots
+x_lim <- range(e12, na.rm = TRUE)
+y_lim <- range(ey2, na.rm = TRUE)
+
+# 3. Setup Graphics Canvas (2x2 Grid with Square Aspect Ratio)
+old_par <- par(no.readonly = TRUE)
+on.exit(par(old_par))
+par(mfrow = c(2, 2), mar = c(4.5, 4.5, 3, 1), pty = "s")
+
+# Helper Function for Square Subplots with math notation
+plot_k_grid <- function(u, v, k, x_lim, y_lim, main_title) {
+  plot(u, v, pch = 16, col = "gray20",
+       main = main_title,
+       xlab = expression(r[1*"|"*2]), ylab = expression(r[y*"|"*2]),
+       xlim = x_lim, ylim = y_lim)
+  
+  if (!missing(k)) {
+    u_cuts <- seq(x_lim[1], x_lim[2], length.out = k + 1)
+    v_cuts <- seq(y_lim[1], y_lim[2], length.out = k + 1)
+    abline(v = u_cuts, col = "gray50", lty = 2)
+    abline(h = v_cuts, col = "gray50", lty = 2)
+  }
+}
+
+# --- Subplot 1: Unbinned Partial Residuals ---
+plot_k_grid(e12, ey2, x_lim = x_lim, y_lim = y_lim,
+            main_title = expression(paste("Residuals (", r[y*"|"*2], " vs ", r[1*"|"*2], ")")))
+
+# --- Subplots 2, 3, 4: Gridded Contingency Plots (k = 2, 5, 10) ---
+plot_k_grid(e12, ey2, k = 2, x_lim = x_lim, y_lim = y_lim,
+            main_title = expression(paste("Grid size ", 2 %*% 2)))
+
+plot_k_grid(e12, ey2, k = 5, x_lim = x_lim, y_lim = y_lim,
+            main_title = expression(paste("Grid size ", 5 %*% 5)))
+
+plot_k_grid(e12, ey2, k = 10, x_lim = x_lim, y_lim = y_lim,
+            main_title = expression(paste("Grid size ", 10 %*% 10)))
+
+dev.copy(png, filename = "residuals_grids.png", width = 8, height = 8, units = "in", res = 300)
+dev.off()
+```
+
+```{r, fig.width=10, fig.height=5, fig.align='center'}
+# 1. Compute grid parameters for k = 5 using variables from the previous cell
+k <- 5
+u_cuts <- seq(x_lim[1], x_lim[2], length.out = k + 1)
+v_cuts <- seq(y_lim[1], y_lim[2], length.out = k + 1)
+
+u_mids <- (u_cuts[-1] + u_cuts[-(k + 1)]) / 2
+v_mids <- (v_cuts[-1] + v_cuts[-(k + 1)]) / 2
+
+# Bin partial residuals and create contingency matrix via create_contingency_table
+table <- create_contingency_table(e12, ey2, k = k, plotFLAG = FALSE, printTableFlag = FALSE)
+
+# 2. Setup Graphics Canvas (1x2 Side-by-Side Grid with Square Aspect Ratio)
+old_par <- par(no.readonly = TRUE)
+on.exit(par(old_par))
+par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3, 1), pty = "s")
+
+# --- Plot 1: Scatter plot with 5x5 grid overlay ---
+plot(e12, ey2, pch = 16, col = "gray20",
+     main = expression(paste("Grid size ", 5 %*% 5)),
+     xlab = expression(r[1*"|"*2]), ylab = expression(r[y*"|"*2]),
+     xlim = x_lim, ylim = y_lim)
+
+abline(v = u_cuts, col = "gray50", lty = 2)
+abline(h = v_cuts, col = "gray50", lty = 2)
+
+# --- Plot 2: Contingency Table cell counts (Correct Table Matrix Orientation) ---
+plot(NULL, NULL,
+     main = expression(paste("Contingency Cell Counts (", 5 %*% 5, ")")),
+     xlab = expression(r[1*"|"*2]), ylab = expression(r[y*"|"*2]),
+     xlim = x_lim, ylim = y_lim)
+
+max_count <- max(table)
+color_lut <- gray.colors(100, start = 1, end = 0.15)
+
+# Flip row indexing (k - v_idx + 1) to match matrix row 1 to the highest Y-bin
+for (v_idx in 1:k) {
+  for (u_idx in 1:k) {
+    # Extract count from table
+    count <- table[v_idx, u_idx]
+    
+    # Invert Y position mapping to fix upside-down display
+    y_target_idx <- k - v_idx + 1
+    
+    norm_val <- if (max_count > 0) count / max_count else 0
+    col_idx <- max(1, min(100, ceiling(norm_val * 100)))
+    
+    # Draw grid cell background at inverted Y coordinates
+    rect(xleft = u_cuts[u_idx], ybottom = v_cuts[y_target_idx],
+         xright = u_cuts[u_idx + 1], ytop = v_cuts[y_target_idx + 1],
+         col = color_lut[col_idx], border = "gray40", lty = 1, lwd = 1)
+    
+    # Adaptive text color
+    text_col <- if (norm_val > 0.45) "white" else "black"
+    
+    # Place text at the inverted Y midpoint
+    text(x = u_mids[u_idx], y = v_mids[y_target_idx], labels = count, col = text_col, cex = 1.15, font = 2)
+  }
+}
+
+dev.copy(png, filename = "contingency_grid_5x5.png", width = 10, height = 5, units = "in", res = 300)
+dev.off()
+
+```
+
+```{r, echo=TRUE}
+
+# 1. Extract grid sizes and evaluated p-values for k = 2 to 10
+grid_sizes <- 2:10
+p_vals <- numeric(length(grid_sizes))
+warnings_vec <- logical(length(grid_sizes))
+
+for (idx in seq_along(grid_sizes)) {
+  k <- grid_sizes[idx]
+  tab <- create_contingency_table(e12, ey2, k, plotFLAG = FALSE, printTableFlag = FALSE)
+  tab <- remove_sparse_rows_cols(tab)
+  
+  if (nrow(tab) >= 2 && ncol(tab) >= 2) {
+    warn_flag <- FALSE
+    t_res <- tryCatch(
+      chisq.test(tab, simulate.p.value = FALSE),
+      warning = function(w) {
+        warn_flag <<- TRUE
+        suppressWarnings(chisq.test(tab, simulate.p.value = TRUE))
+      }
+    )
+    p_vals[idx] <- t_res$p.value
+    warnings_vec[idx] <- warn_flag
+  } else {
+    p_vals[idx] <- NA
+    warnings_vec[idx] <- FALSE
+  }
+}
+
+# 2. Filter valid iterations
+valid_idx <- !is.na(p_vals)
+grid_sizes <- grid_sizes[valid_idx]
+p_vals <- p_vals[valid_idx]
+warnings_vec <- warnings_vec[valid_idx]
+
+# 3. Compute 25th percentile (lower quartile)
+lower_q <- quantile(p_vals, 0.25, na.rm = TRUE)
+min_diff_idx <- which.min(abs(p_vals - lower_q))
+
+# 4. Construct plain data frame
+results_df <- data.frame(
+  Grid_Size = paste0(grid_sizes, "x", grid_sizes),
+  P_Value = ifelse(p_vals < 0.001, sprintf("%.3e", p_vals), sprintf("%.5f", p_vals)),
+  Simulated = ifelse(warnings_vec, "Yes", "No"),
+  Is_Q1 = ifelse(seq_along(p_vals) == min_diff_idx, "<- Q1 (25th percentile)", "")
+)
+
+# 5. Display table and summary scalar
+print(results_df, row.names = FALSE)
+cat("\nSelected Q1 Score (25th Percentile):", sprintf("%.5f", lower_q), "\n")
+
+
+if (lower_q < 0.05) {
+      # Reject H0: x1 contains unique predictive information about y given X2
+  print("Reject H0, conaint info")
+    } else {
+      print("Accept H0, indpeendet")
+      # Accept H0: x1 is conditionally independent of y given X2 (redundant feature)
+    }
+```
+
+```{r, fig.width=10, fig.height=5, fig.align='center'}
+# 1. Setup Data Generation (Positive linear relationship)
+set.seed(42)
+n <- 50
+x_clean <- runif(n, 0, 10)
+y_clean <- 2 + 1.5 * x_clean + rnorm(n, mean = 0, sd = 2)
+
+# Add single high-leverage downward outlier
+x_out <- 12
+y_out <- -10
+x_dirty <- c(x_clean, x_out)
+y_dirty <- c(y_clean, y_out)
+
+# Fit OLS models
+fit_clean <- lm(y_clean ~ x_clean)
+fit_dirty <- lm(y_dirty ~ x_dirty)
+
+# Fix uniform scale across both subplots
+x_lim <- range(x_dirty)
+y_lim <- range(y_dirty)
+
+# 2. Setup Graphics Canvas (1x2 Side-by-Side Grid with Square Aspect Ratio)
+old_par <- par(no.readonly = TRUE)
+on.exit(par(old_par))
+par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3, 1), pty = "s")
+
+# --- Panel (a): Clean Data ---
+plot(x_clean, y_clean, pch = 16, col = "gray20",
+     main = "(a) Clean Data",
+     xlab = expression(X), ylab = expression(Y),
+     xlim = x_lim, ylim = y_lim)
+abline(fit_clean, col = "black", lwd = 2, lty = 1)
+grid(col = "gray85", lty = 3)
+
+# --- Panel (b): Single Outlier Added ---
+plot(x_clean, y_clean, pch = 16, col = "gray20",
+     main = "(b) Single Outlier Added",
+     xlab = expression(X), ylab = expression(Y),
+     xlim = x_lim, ylim = y_lim)
+
+# Highlight outlier
+points(x_out, y_out, pch = 17, col = "firebrick", cex = 1.4)
+
+# Reference clean fit (dashed) vs distorted OLS fit (solid)
+abline(fit_clean, col = "gray40", lwd = 2, lty = 2)
+abline(fit_dirty, col = "firebrick", lwd = 2, lty = 1)
+grid(col = "gray85", lty = 3)
+
+legend("topleft",
+       legend = c("Clean OLS", "Distorted OLS", "Outlier"),
+       col = c("gray40", "firebrick", "firebrick"),
+       lty = c(2, 1, NA),
+       pch = c(NA, NA, 17),
+       lwd = c(2, 2, NA),
+       bty = "n", cex = 0.9)
+
+dev.copy(png, filename = "ols_outlier_impact.png", width = 10, height = 5, units = "in", res = 300)
+dev.off()
+```
+
+```{r, fig.width=10, fig.height=5, fig.align='center'}
+
+# 1. Setup Correlated Bivariate Data
+set.seed(42)
+n <- 60
+x1_clean <- rnorm(n, mean = 0, sd = 1)
+x2_clean <- 0.85 * x1_clean + rnorm(n, mean = 0, sd = 0.45)
+
+# Univariate bounds (e.g., 1st and 99th / extreme marginal quantiles of clean distribution)
+q_x1 <- quantile(x1_clean, probs = c(0.01, 0.99))
+q_x2 <- quantile(x2_clean, probs = c(0.01, 0.99))
+
+# True bivariate relationship (OLS on clean data)
+fit_clean <- lm(x2_clean ~ x1_clean)
+
+# Panel (a): Marginal outlier (extreme in X1 alone, consistent with X2=0 or extreme shift)
+x1_marg <- 4.2
+x2_marg <- 0.2
+
+# Panel (b): Structural cellwise outlier (inside marginal bounds of X1 and X2, far from correlation)
+x1_struct <- 1.65
+x2_struct <- -1.55
+
+# Uniform axis limits across both panels
+x_lim <- range(c(x1_clean, x1_marg, x1_struct)) + c(-0.3, 0.3)
+y_lim <- range(c(x2_clean, x2_marg, x2_struct)) + c(-0.3, 0.3)
+
+# 2. Setup Graphics Canvas (1x2 Side-by-Side Grid with Square Aspect Ratio)
+old_par <- par(no.readonly = TRUE)
+on.exit(par(old_par))
+par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3, 1), pty = "s")
+
+# Helper to draw univariate marginal bounds and bivariate trend
+draw_reference <- function() {
+  # Shaded interior box representing univariate marginal bounds
+  rect(xleft = q_x1[1], ybottom = q_x2[1],
+       xright = q_x1[2], ytop = q_x2[2],
+       col = adjustcolor("gray90", alpha.f = 0.45), border = NA)
+  
+  # Dashed marginal quantile lines
+  abline(v = q_x1, col = "gray50", lty = 2, lwd = 1.2)
+  abline(h = q_x2, col = "gray50", lty = 2, lwd = 1.2)
+  
+  # Bivariate regression line
+  abline(fit_clean, col = "black", lwd = 2, lty = 1)
+}
+
+# --- Panel (a): Marginal Outlier ---
+plot(NULL, NULL,
+     main = "(a) Marginal Outlier",
+     xlab = expression(X[1]), ylab = expression(X[2]),
+     xlim = x_lim, ylim = y_lim)
+draw_reference()
+points(x1_clean, x2_clean, pch = 16, col = "gray20")
+points(x1_marg, x2_marg, pch = 17, col = "firebrick", cex = 1.4)
+
+legend("topleft",
+       legend = c("Clean data", "Marginal outlier", "Bivariate trend", "Marginal bounds"),
+       col = c("gray20", "firebrick", "black", "gray50"),
+       pch = c(16, 17, NA, NA),
+       lty = c(NA, NA, 1, 2),
+       lwd = c(NA, NA, 2, 1.2),
+       bty = "n", cex = 0.85)
+
+# --- Panel (b): Structural Cellwise Outlier ---
+plot(NULL, NULL,
+     main = "(b) Structural Cellwise Outlier",
+     xlab = expression(X[1]), ylab = expression(X[2]),
+     xlim = x_lim, ylim = y_lim)
+draw_reference()
+points(x1_clean, x2_clean, pch = 16, col = "gray20")
+points(x1_struct, x2_struct, pch = 15, col = "dodgerblue4", cex = 1.4)
+
+# Dashed vertical residual drop to show deviation from bivariate prediction
+x2_pred <- predict(fit_clean, newdata = data.frame(x1_clean = x1_struct))
+segments(x0 = x1_struct, y0 = x2_struct, x1 = x1_struct, y1 = x2_pred,
+         col = "dodgerblue4", lty = 3, lwd = 1.5)
+
+legend("topleft",
+       legend = c("Clean data", "Structural outlier", "Bivariate trend", "Marginal bounds"),
+       col = c("gray20", "dodgerblue4", "black", "gray50"),
+       pch = c(16, 15, NA, NA),
+       lty = c(NA, NA, 1, 2),
+       lwd = c(NA, NA, 2, 1.2),
+       bty = "n", cex = 0.85)
+
+dev.copy(png, filename = "ddc_intuition.png", width = 10, height = 5, units = "in", res = 300)
+dev.off()
+```
+
+```{r, fig.width=12, fig.height=4, fig.align='center'}
+# 1. Setup Correlated Bivariate Data with Cellwise Contamination
+set.seed(42)
+n <- 60
+x1_clean <- rnorm(n, mean = 0, sd = 1)
+x2_clean <- 0.85 * x1_clean + rnorm(n, mean = 0, sd = 0.45)
+
+# Introduce 2 cellwise outliers in x2 (inside marginal bounds, breaking correlation)
+idx_out <- c(12, 45)
+x1_obs <- x1_clean
+x2_obs <- x2_clean
+x1_obs[idx_out] <- c(1.60, -1.55)
+x2_obs[idx_out] <- c(-1.50, 1.45)
+
+# 2. Simulate DDC Pipeline Stages
+# Stage 1: Univariate standardization & robust initial fit
+med1 <- median(x1_obs); mad1 <- mad(x1_obs)
+med2 <- median(x2_obs); mad2 <- mad(x2_obs)
+z1 <- (x1_obs - med1) / mad1
+z2 <- (x2_obs - med2) / mad2
+
+# Robust slope via clean subset (approximating DDC's robust pairwise regression)
+clean_idx <- setdiff(seq_len(n), idx_out)
+fit_rob <- lm(x2_obs ~ x1_obs, subset = clean_idx)
+
+# Stage 2: Predicted values & standardized cellwise residuals
+x2_hat <- predict(fit_rob, newdata = data.frame(x1_obs = x1_obs))
+res2 <- x2_obs - x2_hat
+scale_res2 <- mad(res2[clean_idx])
+std_res2 <- res2 / scale_res2
+
+# Flag cells where |standardized residual| > sqrt(qchisq(0.99, df = 1)) (~2.576)
+cutoff <- sqrt(qchisq(0.99, df = 1))
+flagged <- which(abs(std_res2) > cutoff)
+
+# Stage 3: Impute flagged cells using predicted values
+x1_imp <- x1_obs
+x2_imp <- x2_obs
+x2_imp[flagged] <- x2_hat[flagged]
+
+# Uniform axis limits across all 3 panels
+x_lim <- range(x1_obs) + c(-0.3, 0.3)
+y_lim <- range(x2_obs) + c(-0.3, 0.3)
+
+# 3. Setup Graphics Canvas (1x3 Horizontal Pipeline with Square Aspect Ratio)
+old_par <- par(no.readonly = TRUE)
+on.exit(par(old_par))
+par(mfrow = c(1, 3), mar = c(4.5, 4.5, 3, 1), pty = "s")
+
+# --- Panel (a): Observed Data & Robust Correlation Fit ---
+plot(x1_obs, x2_obs, pch = 16, col = "gray20",
+     main = "(a) Step 1: Robust Pairwise Fit",
+     xlab = expression(X[1]), ylab = expression(X[2]),
+     xlim = x_lim, ylim = y_lim)
+abline(fit_rob, col = "black", lwd = 2, lty = 1)
+grid(col = "gray85", lty = 3)
+legend("topleft",
+       legend = c("Observed cells", "Robust linear fit"),
+       col = c("gray20", "black"),
+       pch = c(16, NA), lty = c(NA, 1), lwd = c(NA, 2),
+       bty = "n", cex = 0.85)
+
+# --- Panel (b): Cellwise Residual Flagging ---
+plot(x1_obs[-flagged], x2_obs[-flagged], pch = 16, col = "gray20",
+     main = "(b) Step 2: Cellwise Flagging",
+     xlab = expression(X[1]), ylab = expression(X[2]),
+     xlim = x_lim, ylim = y_lim)
+abline(fit_rob, col = "black", lwd = 2, lty = 1)
+
+# Prediction confidence band (cutoff bounds around robust fit)
+x_grid <- seq(x_lim[1], x_lim[2], length.out = 100)
+y_grid <- predict(fit_rob, newdata = data.frame(x1_obs = x_grid))
+lines(x_grid, y_grid + cutoff * scale_res2, col = "gray50", lty = 2, lwd = 1.2)
+lines(x_grid, y_grid - cutoff * scale_res2, col = "gray50", lty = 2, lwd = 1.2)
+
+# Highlight flagged deviating cells and their vertical residuals
+points(x1_obs[flagged], x2_obs[flagged], pch = 17, col = "firebrick", cex = 1.4)
+segments(x0 = x1_obs[flagged], y0 = x2_obs[flagged],
+         x1 = x1_obs[flagged], y1 = x2_hat[flagged],
+         col = "firebrick", lty = 3, lwd = 1.5)
+grid(col = "gray85", lty = 3)
+
+legend("topleft",
+       legend = c("Regular cells", "Flagged cells", "Acceptance band"),
+       col = c("gray20", "firebrick", "gray50"),
+       pch = c(16, 17, NA), lty = c(NA, NA, 2), lwd = c(NA, NA, 1.2),
+       bty = "n", cex = 0.85)
+
+# --- Panel (c): Cleaned & Imputed Data ---
+plot(x1_imp[-flagged], x2_imp[-flagged], pch = 16, col = "gray20",
+     main = "(c) Step 3: Cellwise Imputation",
+     xlab = expression(X[1]), ylab = expression(X[2]),
+     xlim = x_lim, ylim = y_lim)
+abline(fit_rob, col = "black", lwd = 2, lty = 1)
+
+# Show original outlier positions (faint) and imputed replacements
+points(x1_obs[flagged], x2_obs[flagged], pch = 4, col = "gray60", cex = 1.1)
+points(x1_imp[flagged], x2_imp[flagged], pch = 15, col = "dodgerblue4", cex = 1.4)
+arrows(x0 = x1_obs[flagged], y0 = x2_obs[flagged],
+       x1 = x1_imp[flagged], y1 = x2_imp[flagged] - sign(res2[flagged]) * 0.15,
+       col = "dodgerblue4", length = 0.08, lwd = 1.3, lty = 1)
+grid(col = "gray85", lty = 3)
+
+legend("topleft",
+       legend = c("Retained cells", "Imputed values", "Discarded cells"),
+       col = c("gray20", "dodgerblue4", "gray60"),
+       pch = c(16, 15, 4),
+       bty = "n", cex = 0.85)
+
+dev.copy(png, filename = "ddc_workflow.png", width = 12, height = 4, units = "in", res = 300)
+dev.off()
+```
+
+```{r}
+
+set.seed(42)
+
+# Subspace Containment & Coordinate Sparsity in R^3 (Base R, no extra packages)
+
+par(mfrow = c(1, 2), mar = c(1.5, 1.5, 3, 1.5), bg = "white")
+
+# Helper: project 3D points and draw coordinate axes
+setup_3d_canvas <- function(title_text, theta = 35, phi = 22) {
+  pmat <- persp(
+    x = c(0, 1), y = c(0, 1), z = matrix(0, 2, 2),
+    xlim = c(-0.2, 1.2), ylim = c(-0.2, 1.2), zlim = c(-0.2, 1.2),
+    theta = theta, phi = phi, expand = 0.85,
+    box = FALSE, axes = FALSE, border = NA, main = title_text, cex.main = 1.15
+  )
+  
+  # Coordinate axes (x1, x2, x3)
+  o  <- trans3d(0, 0, 0, pmat)
+  ax <- trans3d(1.15, 0, 0, pmat)
+  ay <- trans3d(0, 1.15, 0, pmat)
+  az <- trans3d(0, 0, 1.15, pmat)
+  
+  arrows(o$x, o$y, ax$x, ax$y, length = 0.08, lwd = 1.4, col = "gray35")
+  arrows(o$x, o$y, ay$x, ay$y, length = 0.08, lwd = 1.4, col = "gray35")
+  arrows(o$x, o$y, az$x, az$y, length = 0.08, lwd = 1.4, col = "gray35")
+  
+  text(ax$x, ax$y, expression(x[1]), pos = 1, cex = 1.05, col = "gray20")
+  text(ay$x, ay$y, expression(x[2]), pos = 4, cex = 1.05, col = "gray20")
+  text(az$x, az$y, expression(x[3]), pos = 3, cex = 1.05, col = "gray20")
+  
+  return(pmat)
+}
+
+# ==============================================================================
+# PANEL 1: Subspace Containment (Central Subspace inside a General DRS)
+# ==============================================================================
+p1 <- setup_3d_canvas("A. Subspace Containment (Dense SDR)")
+
+# 1. General Dimension-Reduction Subspace S_DRS (2D tilted plane: z = 0.35*x + 0.45*y)
+px <- c(0, 1.0, 1.0, 0)
+py <- c(0, 0, 1.0, 1.0)
+pz <- 0.35 * px + 0.45 * py
+poly_drs <- trans3d(px, py, pz, p1)
+
+polygon(
+  poly_drs$x, poly_drs$y,
+  col = rgb(0.20, 0.45, 0.75, 0.18),
+  border = rgb(0.20, 0.45, 0.75, 0.75),
+  lwd = 1.5, lty = 2
+)
+
+# 2. Central Subspace S_{y|x} (1D minimal line embedded inside S_DRS)
+# Direction u = (0.7, 0.8, 0.35*0.7 + 0.45*0.8) = (0.70, 0.80, 0.605)
+t_val <- c(-0.15, 1.25)
+line_cs <- trans3d(0.70 * t_val, 0.80 * t_val, 0.605 * t_val, p1)
+lines(line_cs$x, line_cs$y, col = "#B22222", lwd = 2.5)
+
+# Basis vector beta spanning S_{y|x}
+o1  <- trans3d(0, 0, 0, p1)
+tip <- trans3d(0.70, 0.80, 0.605, p1)
+arrows(o1$x, o1$y, tip$x, tip$y, length = 0.10, lwd = 2.8, col = "#B22222")
+
+# Dashed coordinate projections showing dense support (beta_1, beta_2, beta_3 != 0)
+xy_proj <- trans3d(0.70, 0.80, 0, p1)
+x_proj  <- trans3d(0.70, 0, 0, p1)
+y_proj  <- trans3d(0, 0.80, 0, p1)
+segments(tip$x, tip$y, xy_proj$x, xy_proj$y, lty = 3, col = "gray45")
+segments(xy_proj$x, xy_proj$y, x_proj$x, x_proj$y, lty = 3, col = "gray45")
+segments(xy_proj$x, xy_proj$y, y_proj$x, y_proj$y, lty = 3, col = "gray45")
+
+# Annotations
+lbl_drs <- trans3d(0.15, 0.95, 0.35 * 0.15 + 0.45 * 0.95, p1)
+text(lbl_drs$x, lbl_drs$y, expression(S[DRS] ~ "(non-unique)"), pos = 3, col = "#1F4E78", cex = 0.95)
+
+lbl_cs <- trans3d(0.85, 0.97, 0.73, p1)
+text(lbl_cs$x, lbl_cs$y, expression(S[y ~ "|" ~ bold(x)] ~ "(minimal)"), pos = 4, col = "#B22222", cex = 0.95)
+
+text(tip$x, tip$y, expression(bold(beta) == (beta[1]*","~beta[2]*","~beta[3])^T), pos = 2, col = "#B22222", cex = 0.9)
+
+legend(
+  "bottomleft", bty = "n", cex = 0.82,
+  legend = c(
+    expression(S[y ~ "|" ~ bold(x)] %subset% S[DRS] %subset% R^3),
+    "All coordinates active (dense)"
+  ),
+  text.col = c("black", "gray30")
+)
+
+# ==============================================================================
+# PANEL 2: Coordinate Sparsity (Variable Selection vs. Dense SDR)
+# ==============================================================================
+p2 <- setup_3d_canvas("B. Coordinate Sparsity (Variable Selection)")
+
+# 1. Axis-aligned subspace: span(e1, e2) in x1-x2 plane (beta_3 = 0)
+poly_vs <- trans3d(c(0, 1.0, 1.0, 0), c(0, 0, 1.0, 1.0), c(0, 0, 0, 0), p2)
+polygon(
+  poly_vs$x, poly_vs$y,
+  col = rgb(0.13, 0.55, 0.13, 0.15),
+  border = rgb(0.13, 0.55, 0.13, 0.75),
+  lwd = 1.5, lty = 2
+)
+
+# 2. Variable Selection 1D Special Case: strictly along x1-axis (beta_2 = beta_3 = 0)
+o2    <- trans3d(0, 0, 0, p2)
+vs_e1 <- trans3d(0.95, 0, 0, p2)
+arrows(o2$x, o2$y, vs_e1$x, vs_e1$y, length = 0.10, lwd = 3.0, col = "#1B7837")
+
+# 3. Contrast with oblique SDR direction (dense combination)
+sdr_v <- trans3d(0.65, 0.75, 0.65, p2)
+arrows(o2$x, o2$y, sdr_v$x, sdr_v$y, length = 0.10, lwd = 2.2, lty = 1, col = "#B22222")
+
+# Annotations
+lbl_vs_plane <- trans3d(0.25, 0.90, 0, p2)
+text(lbl_vs_plane$x, lbl_vs_plane$y, expression("span(" * bold(e)[1] * "," * bold(e)[2] * "): " * beta[3] == 0), pos = 4, col = "#1B7837", cex = 0.9)
+
+text(vs_e1$x, vs_e1$y, expression(bold(beta)[VS] == (beta[1]*", 0, 0")^T), pos = 1, col = "#1B7837", cex = 0.92)
+text(sdr_v$x, sdr_v$y, expression(bold(beta)[SDR] ~ "(dense)"), pos = 3, col = "#B22222", cex = 0.92)
+
+legend(
+  "bottomleft", bty = "n", cex = 0.82,
+  lwd = c(2.8, 2.2), col = c("#1B7837", "#B22222"),
+  legend = c(
+    "Variable Selection (axis-aligned, sparse)",
+    "General SDR (oblique linear combination)"
+  )
+)
+```
+
+\
+
+```{r}
+library(ggplot2)
+library(patchwork)
+
+# Panel A: 2D Schematic of Subspace Containment
+p1 <- ggplot() +
+  # Ambient space R^3
+  annotate("rect", xmin = -2.2, xmax = 2.2, ymin = -1.6, ymax = 1.6,
+           fill = "#F8FAFC", color = "#64748B", linewidth = 0.7) +
+  annotate("text", x = -1.95, y = 1.38, label = "R^3", parse = TRUE, fontface = "bold", size = 4.5) +
+  # General DRS plane S(\omega_1)
+  annotate("polygon", x = c(-1.6, 1.2, 1.6, -1.2), y = c(-0.9, -1.1, 0.9, 1.1),
+           fill = "#008080", alpha = 0.2, color = "#008080", linetype = "dashed", linewidth = 0.8) +
+  annotate("text", x = 0.75, y = -0.75, label = "S(omega[1])~(dim == 2)",
+           parse = TRUE, color = "#0F5257", fontface = "bold", size = 4) +
+  # Central Subspace line S_{y|x}
+  annotate("segment", x = -1.35, y = -0.35, xend = 1.35, yend = 0.35,
+           color = "#D97706", linewidth = 1.6) +
+  annotate("point", x = 0, y = 0, size = 2.5, color = "#1B365D") +
+  annotate("text", x = -0.3, y = 0.38, label = "S[y*'|'*x]~(dim == 1)",
+           parse = TRUE, color = "#B45309", fontface = "bold", size = 4) +
+  labs(
+    title = "(a) Dimension-Reduction Subspaces vs. Central Subspace",
+    subtitle = expression(S[y*'|'*x] %subset% S(omega[1]) %subset% R^3)
+  ) +
+  theme_void(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold", size = 13.5, hjust = 0.5),
+    plot.subtitle = element_text(size = 11.5, hjust = 0.5, margin = margin(b = 6))
+  )
+
+# Panel B: Basis Matrix Sparsity
+df_mat <- rbind(
+  transform(expand.grid(row = 1:5, col = 1:2), type = "SDR Basis", x = col,
+            active = TRUE),
+  transform(expand.grid(row = 1:5, col = 1:2), type = "Variable Selection", x = col + 3.2,
+            active = row %in% c(1, 3))
+)
+df_mat$y <- 6 - df_mat$row
+df_mat$label <- ifelse(df_mat$active, sprintf("omega[%d*','*%d] != 0", df_mat$row, df_mat$col), "0")
+
+p2 <- ggplot(df_mat, aes(x = x, y = y)) +
+  geom_tile(aes(fill = active), color = "#475569", width = 0.92, height = 0.88, linewidth = 0.6) +
+  scale_fill_manual(values = c("TRUE" = "#CCFBF1", "FALSE" = "#F1F5F9"), guide = "none") +
+  geom_text(aes(label = label, color = active), parse = TRUE, size = 3.8, fontface = "bold") +
+  scale_color_manual(values = c("TRUE" = "#0F172A", "FALSE" = "#94A3B8"), guide = "none") +
+  scale_x_continuous(breaks = c(1, 2, 4.2, 5.2), labels = c("w1", "w2", "w1", "w2")) +
+  scale_y_continuous(breaks = 5:1, labels = expression(x[1], x[2], x[3], x[4], x[5])) +
+  annotate("text", x = 1.5, y = 5.75, label = "SDR (Dense)", fontface = "bold", size = 4) +
+  annotate("text", x = 4.7, y = 5.75, label = "Variable Selection (Row-Sparse)", fontface = "bold", size = 4) +
+  coord_cartesian(ylim = c(0.5, 6.0)) +
+  labs(title = "(b) Linear Combinations vs. Active Coordinates", x = NULL, y = NULL) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold", size = 13.5, hjust = 0.5),
+    panel.grid = element_blank(),
+    axis.text = element_text(size = 11.5, face = "bold")
+  )
+
+fig1 <- p1 | p2
+ggsave("fig_sdr_subspaces.pdf", fig1, width = 11, height = 4.8)
+```
+
+```{r}
+# Requires: install.packages("scatterplot3d")
+library(scatterplot3d)
+
+set.seed(42)
+n <- 300
+
+# 1. Simulate predictors and response
+x1 <- rnorm(n, mean = 130, sd = 15)
+x2 <- x1 + rnorm(n, mean = 0, sd = 3)
+X  <- cbind(x1, x2)
+
+eta <- matrix(c(1, 1), ncol = 1)
+z   <- as.vector(X %*% eta)
+y   <- 10 + 0.05 * z + 5 * sin(z / 20) + rnorm(n, mean = 0, sd = 1.5)
+
+# 2. Estimate Central Subspace direction via SIR
+slices     <- cut(y, breaks = quantile(y, probs = seq(0, 1, length.out = 11)), include.lowest = TRUE)
+X_centered <- scale(X, center = TRUE, scale = FALSE)
+Sigma_x    <- cov(X_centered)
+slice_means <- sapply(levels(slices), function(s) colMeans(X_centered[slices == s, , drop = FALSE]))
+slice_probs <- as.numeric(table(slices)) / n
+Sigma_eta   <- slice_means %*% diag(slice_probs) %*% t(slice_means)
+
+eig     <- eigen(solve(Sigma_x) %*% Sigma_eta)
+eta_hat <- Re(eig$vectors[, 1])
+eta_hat <- eta_hat / eta_hat[1]
+z_hat   <- as.vector(X %*% eta_hat)
+
+# Color points by z value to visually track the subspace across dimensions
+pal  <- hcl.colors(100, "Viridis")
+cols <- pal[cut(z, breaks = 100)]
+
+# 3. Single side-by-side comparison: 3D {y, x1, x2} -> 2D {y, eta^T x}
+par(mfrow = c(1, 2), mar = c(4, 4, 3, 2))
+
+# LEFT: Full (p + 1) = 3D space {y, x1, x2}
+# Viewing angle oriented perpendicular to eta = (1, 1)^T reveals the 2D curve inside 3D space
+s3d <- scatterplot3d(
+  x1, x2, y,
+  pch = 16, color = cols, angle = 45,
+  xlab = "x1 (Height)", ylab = "x2 (Arm Span)", zlab = "y (Reading Ability)",
+  main = "Full 3D Space: {y, x1, x2}"
+)
+
+# Overlay the 1D Central Subspace line L = span((1, 1)^T) on the (x1, x2) floor
+x1_grid <- seq(min(x1), max(x1), length.out = 50)
+x2_grid <- x1_grid * (eta_hat[2] / eta_hat[1])
+s3d$points3d(x1_grid, x2_grid, rep(min(y), 50), type = "l", lwd = 3, col = "red")
+legend("topleft", legend = "Central Subspace S(eta)", col = "red", lwd = 3, bty = "n")
+
+# RIGHT: Reduced (k + 1) = 2D Sufficient Summary Plot {y, eta^T x}
+plot(
+  z_hat, y,
+  pch = 16, col = cols,
+  xlab = expression(hat(eta)^T * x == x[1] + hat(eta)[2]*x[2]),
+  ylab = "y (Reading Ability)",
+  main = "Reduced 2D Plot: {y, eta^T x}"
+)
+ord <- order(z_hat)
+lines(z_hat[ord], fitted(lm(y ~ poly(z_hat, 3)))[ord], lwd = 3, col = "red")
+```
+
+```{r}
+set.seed(42)
+n <- 1000
+
+# 1. Simulate predictors with wider orthogonal spread so movement along S(eta)^perp is clearly visible
+x1 <- rnorm(n, mean = 130, sd = 15)
+x2 <- x1 + rnorm(n, mean = 0, sd = 10)  # Wider spread along x1 - x2
+X  <- cbind(x1, x2)
+
+# Orthogonal coordinates:
+# z = eta^T x = x1 + x2  (position along Central Subspace S(eta))
+# w = eta_perp^T x = x1 - x2  (position along orthogonal complement S(eta)^perp)
+z <- x1 + x2
+w <- x1 - x2
+
+# Response depends ONLY on z + noise
+y <- 10 + 0.05 * z + 5 * sin(z / 20) + rnorm(n, mean = 0, sd = 1.5)
+
+# 2. Condition on narrow slices of z = eta^T x (fixing position along the red line)
+z_breaks <- quantile(z, probs = c(0.15, 0.25, 0.45, 0.55, 0.75, 0.85))
+slice_low  <- z >= z_breaks[1] & z <= z_breaks[2]
+slice_mid  <- z >= z_breaks[3] & z <= z_breaks[4]
+slice_high <- z >= z_breaks[5] & z <= z_breaks[6]
+
+par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3.5, 1.5))
+
+# LEFT PANEL: Predictor space (x1, x2) showing the conditioning slices
+plot(x1, x2, pch = 16, col = rgb(0.8, 0.8, 0.8, 0.4),
+     xlab = "x1 (Height)", ylab = "x2 (Arm Span)",
+     main = "1. Conditioning on Slices of z = x1 + x2")
+points(x1[slice_low],  x2[slice_low],  pch = 16, col = "#1b9e77")
+points(x1[slice_mid],  x2[slice_mid],  pch = 16, col = "#d95f02")
+points(x1[slice_high], x2[slice_high], pch = 16, col = "#7570b3")
+abline(a = 0, b = 1, col = "red", lwd = 2.5)
+legend("topleft",
+       legend = c("Central Subspace S(eta)", "Low z slice", "Mid z slice", "High z slice"),
+       col = c("red", "#1b9e77", "#d95f02", "#7570b3"),
+       pch = c(NA, 16, 16, 16), lty = c(1, NA, NA, NA), lwd = 2, bty = "n")
+
+# RIGHT PANEL: y vs orthogonal direction w = x1 - x2 within each fixed z-slice
+plot(w, y, type = "n",
+     xlab = expression("Orthogonal direction " * w == x[1] - x[2] %in% S(eta)^symbol("\136")),
+     ylab = "y (Reading Ability)",
+     main = expression("2. Independence: " * y %||% (x[1] - x[2]) * " | " * (x[1] + x[2])))
+
+# Plot each conditioned slice and its horizontal regression fit
+slices_idx <- list(slice_low, slice_mid, slice_high)
+slice_cols <- c("#1b9e77", "#d95f02", "#7570b3")
+
+for (i in seq_along(slices_idx)) {
+  idx <- slices_idx[[i]]
+  points(w[idx], y[idx], pch = 16, col = adjustcolor(slice_cols[i], alpha.f = 0.7))
+  fit <- lm(y[idx] ~ w[idx])
+  abline(fit, col = slice_cols[i], lwd = 2.5)
+}
+
+legend("topright",
+       legend = c("Slope ≈ 0 (High z)", "Slope ≈ 0 (Mid z)", "Slope ≈ 0 (Low z)"),
+       col = c("#7570b3", "#d95f02", "#1b9e77"), lwd = 2.5, bty = "n")
+```
+
+```{r}
+set.seed(42)
+n <- 1000
+
+# 1. Data setup: x = (x1, x2)^T, eta = (1, 1)^T, orthogonal direction eta_perp = (1, -1)^T
+x1 <- rnorm(n, mean = 130, sd = 15)
+x2 <- x1 + rnorm(n, mean = 0, sd = 10)
+X  <- cbind(x1, x2)
+
+z <- x1 + x2   # eta^T x (sufficient reduction)
+w <- x1 - x2   # eta_perp^T x (orthogonal information to test for independence)
+
+# True model depends ONLY on z + noise
+y <- 10 + 0.05 * z + 5 * sin(z / 20) + rnorm(n, mean = 0, sd = 1.5)
+
+# 2. Estimate conditional expectation E[y | z] nonparametrically using smooth.spline
+fit_z <- smooth.spline(z, y)
+res   <- y - predict(fit_z, z)$y
+
+# 3. Formal test: Does orthogonal direction w add ANY signal beyond z?
+fit_null <- lm(y ~ splines::ns(z, df = 6))
+fit_alt  <- lm(y ~ splines::ns(z, df = 6) + splines::ns(w, df = 4))
+cat("--- F-test for H0: y _||_ w | z ---\n")
+print(anova(fit_null, fit_alt))  # Large p-value => conditional independence holds
+
+# 4. Two-sample Kolmogorov-Smirnov test on full conditional distribution within a z-slice
+idx_slice <- abs(z - median(z)) < 3
+y_low_w   <- y[idx_slice & w <= median(w[idx_slice])]
+y_high_w  <- y[idx_slice & w >  median(w[idx_slice])]
+cat("\n--- KS-test for F(y | z, low w) == F(y | z, high w) ---\n")
+print(ks.test(y_low_w, y_high_w))  # Large p-value => entire CDF is invariant to w
+
+# 5. Visual proof: 2-panel diagnostic
+par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3.5, 1.5))
+
+# Panel A: Residuals vs orthogonal direction w (must be pure horizontal white noise)
+plot(w, res, pch = 16, col = rgb(0.2, 0.4, 0.7, 0.4),
+     xlab = expression("Orthogonal direction " * w == eta[symbol("\136")]^T * x),
+     ylab = expression("Residuals " * y - hat(E)*"["*y*" | "*eta^T*x*"]"),
+     main = "A. Mean & Variance Invariance Across w")
+lines(smooth.spline(w, res), col = "red", lwd = 2.5)
+abline(h = 0, lty = 2, lwd = 1.5)
+
+# Panel B: Full conditional CDF comparison inside fixed z-slice (Low w vs High w)
+plot(ecdf(y_low_w), col = "#1b9e77", lwd = 2.5,
+     xlab = "y", ylab = expression(F[y*" | "*x](a)),
+     main = expression("B. Conditional CDFs at Fixed " * z == eta^T*x))
+lines(ecdf(y_high_w), col = "#d95f02", lwd = 2.5, lty = 2)
+legend("topleft",
+       legend = c(expression("Low " * w * " (" * x[1] - x[2] * " small)"),
+                  expression("High " * w * " (" * x[1] - x[2] * " large)")),
+       col = c("#1b9e77", "#d95f02"), lwd = 2.5, lty = c(1, 2), bty = "n")
+```
+
+```{r}
+library(scatterplot3d)
+
+set.seed(42)
+n <- 100
+
+# 1. Simulate homoscedastic reading-ability data
+x1 <- rnorm(n, mean = 130, sd = 15)
+x2 <- x1 + rnorm(n, mean = 0, sd = 8)
+X  <- cbind(x1, x2)
+
+eta <- matrix(c(1, 1), ncol = 1)
+z   <- as.vector(X %*% eta)   # eta^T x (Central Subspace coordinate)
+w   <- x1 - x2                # eta_perp^T x (orthogonal complement coordinate)
+y   <- 10 + 0.05 * z + 5 * sin(z / 20) + rnorm(n, mean = 0, sd = 1.5)
+
+# 2. Estimate Central Subspace direction via SIR
+slices      <- cut(y, breaks = quantile(y, probs = seq(0, 1, length.out = 11)), include.lowest = TRUE)
+X_centered  <- scale(X, center = TRUE, scale = FALSE)
+Sigma_x     <- cov(X_centered)
+slice_means <- sapply(levels(slices), function(s) colMeans(X_centered[slices == s, , drop = FALSE]))
+slice_probs <- as.numeric(table(slices)) / n
+Sigma_eta   <- slice_means %*% diag(slice_probs) %*% t(slice_means)
+
+eig     <- eigen(solve(Sigma_x) %*% Sigma_eta)
+eta_hat <- Re(eig$vectors[, 1])
+eta_hat <- eta_hat / eta_hat[1]
+z_hat   <- as.vector(X %*% eta_hat)
+
+# Orthogonal direction to eta_hat: eta_perp_hat^T * eta_hat = 0
+eta_perp_hat <- c(-eta_hat[2], eta_hat[1])
+w_hat        <- as.vector(X %*% eta_perp_hat)
+
+# Nonparametric conditional expectation E[y | eta_hat^T x] and residuals
+fit_z <- smooth.spline(z_hat, y)
+g_hat <- predict(fit_z, z_hat)$y
+res   <- y - g_hat
+
+pal  <- hcl.colors(100, "Viridis")
+cols <- pal[cut(z, breaks = 100)]
+
+# 3. Complete 3-panel figure
+par(mfrow = c(1, 3), mar = c(4.5, 4.5, 3.5, 1.5))
+
+# PANEL 1: Full (p + 1) = 3D space {y, x1, x2}
+s3d <- scatterplot3d(
+  x1, x2, y,
+  pch = 16, color = cols, angle = 50,
+  xlab = "x1 (Height)", ylab = "x2 (Arm Span)", zlab = "y (Reading)",
+  main = "1. Full 3D Space: {y, x1, x2}"
+)
+x1_grid <- seq(min(x1), max(x1), length.out = 50)
+x2_grid <- x1_grid * (eta_hat[2] / eta_hat[1])
+s3d$points3d(x1_grid, x2_grid, rep(min(y), 50), type = "l", lwd = 3, col = "red")
+legend("topleft", legend = expression("Central Subspace " * S(hat(eta))),
+       col = "red", lwd = 3, bty = "n")
+
+# PANEL 2: Reduced (k + 1) = 2D Sufficient Summary Plot {y, eta^T x}
+plot(
+  z_hat, y,
+  pch = 16, col = cols,
+  xlab = expression("Sufficient Predictor " * hat(eta)^T * x),
+  ylab = "y (Reading)",
+  main = expression("2. Reduced 2D Plot: {y, " * hat(eta)^T * "x}")
+)
+ord <- order(z_hat)
+lines(z_hat[ord], g_hat[ord], lwd = 3, col = "red")
+
+# PANEL 3: Residual Independence Check {r, eta_perp^T x}
+plot(
+  w_hat, res,
+  pch = 16, col = cols,
+  xlab = expression("Orthogonal Direction " * hat(eta)[symbol("\136")]^T * x),
+  ylab = expression("Residual " * r == y - hat(E)*"["*y*" | "*hat(eta)^T*x*"]"),
+  main = expression("3. Pure Noise: " * y %||% x * " | " * hat(eta)^T * x)
+)
+lines(smooth.spline(w_hat, res), lwd = 2.5, col = "red")
+abline(h = c(-2 * sd(res), 0, 2 * sd(res)), lty = c(3, 2, 3), lwd = 1.5, col = "black")
+```
+
+```{r, fig.height=6, fig.width=6}
+library(scatterplot3d)
+library(latex2exp)
+
+create_predictor_plane_plot_static <- function(points_data, plot_limits) {
+  predictor_limits <- plot_limits$predictor
+  response_limits <- plot_limits$response
+
+  # 1. Initialize empty 3D plot box so the plane is drawn behind all scatter points
+  s3d <- scatterplot3d(
+    x = points_data$x1,
+    y = points_data$x2,
+    z = points_data$y,
+    xlim = predictor_limits,
+    ylim = predictor_limits,
+    zlim = response_limits,
+    xaxs = "i",
+    yaxs = "i",
+    xlab = TeX("$\\textbf{x}_1$ \\textbf{(height, cm)}"),
+    ylab = expression(x[2] ~ "(arm span, cm)"),
+    zlab = TeX("$\\textbf{y}$ \\textbf{(reading ability score)}"),
+    type = "n",
+    angle = 55,
+    scale.y = 1,
+    grid = TRUE,
+    box = TRUE,
+    mar = c(5, 4, 4, 2) + 0.1
+  )
+
+  # 2. Define and draw the vertical plane x1 = x2 spanning x_min to x_max
+  plane_corners <- data.frame(
+    x = c(predictor_limits[1], predictor_limits[2], predictor_limits[2], predictor_limits[1]),
+    y = c(predictor_limits[1], predictor_limits[2], predictor_limits[2], predictor_limits[1]),
+    z = c(response_limits[1],  response_limits[1],  response_limits[2],  response_limits[2])
+  )
+
+  coords_2d <- s3d$xyz.convert(plane_corners$x, plane_corners$y, plane_corners$z)
+  polygon(
+    coords_2d,
+    col = adjustcolor("#FF6347", alpha.f = 0.25),
+    border = "#FF6347",
+    lwd = 1.5
+  )
+
+  # 3. Plot all scatter points in a single uniform color
+  s3d$points3d(
+    points_data$x1,
+    points_data$x2,
+    points_data$y,
+    pch = 16,
+    col = "#1F77B4",
+    cex = 0.9
+  )
+
+  # 4. Add bottom horizontal legend
+  legend(
+    "bottom",
+    inset = -0.18,
+    horiz = TRUE,
+    legend = c("Data points", TeX("Plane: $x_1 = x_2$")),
+    col = c("#1F77B4", adjustcolor("#FF6347", alpha.f = 0.5)),
+    pch = c(16, 15),
+    bty = "n",
+    xpd = TRUE
+  )
+}
+
+# --- Generate random data ---
+set.seed(42)
+n <- 100
+x1 <- runif(n, min = 120, max = 180)
+x2 <- x1 + rnorm(n, mean = 0, sd = 6)
+y  <- 0.5 * (x1 - 120) + rnorm(n, mean = 30, sd = 6)
+
+points_data <- data.frame(x1 = x1, x2 = x2, y = y)
+plot_limits <- list(
+  predictor = c(110, 190),
+  response  = c(10, 80)
+)
+
+# Render plot
+create_predictor_plane_plot_static(points_data, plot_limits)
+```
+
+```{r, fig.height=6, fig.width=6}
+library(scatterplot3d)
+library(latex2exp)
+
+create_predictor_plane_plot_static <- function(points_data, plot_limits) {
+  predictor_limits <- plot_limits$predictor
+  response_limits <- plot_limits$response
+
+  # 1. Suppress all built-in axis labels so LaTeX/plotmath expressions render cleanly
+  s3d <- scatterplot3d(
+    x = points_data$x1,
+    y = points_data$x2,
+    z = points_data$y,
+    xlim = predictor_limits,
+    ylim = predictor_limits,
+    zlim = response_limits,
+    xlab = "",
+    ylab = "",
+    zlab = "",
+    type = "n",
+    angle = 55,
+    scale.y = 1,
+    grid = TRUE,
+    box = TRUE,
+    mar = c(5, 4.5, 4, 4.5) + 0.1
+  )
+
+  # 2. Extract exact internal box bounds from xyz.convert's environment
+  conv_env <- environment(s3d$xyz.convert)
+  box_x <- c(conv_env$x.min, conv_env$x.max)
+  box_y <- c(conv_env$y.min, conv_env$y.max)
+  box_z <- c(conv_env$z.min, conv_env$z.max)
+
+  # Span plane x1 = x2 edge-to-edge across the exact drawn 3D box
+  p_min <- max(box_x[1], box_y[1])
+  p_max <- min(box_x[2], box_y[2])
+
+  plane_corners <- data.frame(
+    x = c(p_min, p_max, p_max, p_min),
+    y = c(p_min, p_max, p_max, p_min),
+    z = c(box_z[1], box_z[1], box_z[2], box_z[2])
+  )
+
+  coords_2d <- s3d$xyz.convert(plane_corners$x, plane_corners$y, plane_corners$z)
+  polygon(
+    coords_2d,
+    col = adjustcolor("#FF6347", alpha.f = 0.25),
+    border = "#FF6347",
+    lwd = 1.5
+  )
+
+  # 3. Plot all scatter points in a single uniform color
+  s3d$points3d(
+    points_data$x1,
+    points_data$x2,
+    points_data$y,
+    pch = 16,
+    col = "#1F77B4",
+    cex = 0.9
+  )
+
+  # 4. Render LaTeX axis titles using TeX(..., output = "expression")
+  # Example using \perp in LaTeX:
+xlab_expr <- TeX(r"(\textbf{x}$_1$ \textbf{(height, cm)} $\perp$)")
+ylab_expr <- TeX(r"(x$_2$ (arm span, cm))")
+zlab_expr <- TeX(r"(\textbf{y (reading ability score)})")
+
+  # x1 axis title (bottom)
+  mtext(
+    xlab_expr,
+    side = 1,
+    line = 2.5,
+    at = mean(s3d$xyz.convert(box_x, rep(box_y[1], 2), rep(box_z[1], 2))$x)
+  )
+
+  # y (z-axis) title (left)
+  mtext(
+    zlab_expr,
+    side = 2,
+    line = 2.8
+  )
+
+  # x2 axis title (slanted right edge, aligned with the y-axis angle)
+  y_mid <- s3d$xyz.convert(box_x[2], mean(box_y), box_z[1])
+  text(
+    x = y_mid$x + diff(par("usr")[1:2]) * 0.08,
+    y = y_mid$y - diff(par("usr")[3:4]) * 0.04,
+    labels = ylab_expr,
+    srt = 55,
+    xpd = TRUE
+  )
+
+  # 5. Add bottom horizontal legend
+  legend(
+    "bottom",
+    inset = -0.20,
+    horiz = TRUE,
+    legend = c("Data points", TeX(r"(Plane: $x_1 = x_2$)")),
+    col = c("#1F77B4", adjustcolor("#FF6347", alpha.f = 0.5)),
+    pch = c(16, 15),
+    bty = "n",
+    xpd = TRUE
+  )
+}
+
+# --- Generate random data ---
+set.seed(42)
+n <- 100
+x1 <- runif(n, min = 110, max = 180)
+x2 <- x1 + rnorm(n, mean = 0, sd = 6)
+y  <- 0.5 * (x1 - 100) + rnorm(n, mean = 20, sd = 6)
+
+points_data <- data.frame(x1 = x1, x2 = x2, y = y)
+plot_limits <- list(
+  predictor = c(100, 190),
+  response  = c(10, 80)
+)
+
+# Render plot
+create_predictor_plane_plot_static(points_data, plot_limits)
+```
+
+```{r}
+library(tikzDevice)
+
+options(
+  tikzLatexPackages = c(
+    getOption("tikzLatexPackages"),
+    "\\usepackage{amsmath}",
+    "\\usepackage{amssymb}"
+  )
+)
+
+tikz("span_plot.tex", standAlone = TRUE, width = 5, height = 4)
+
+x <- seq(-3, 3, length.out = 100)
+plot(
+  x, x,
+  type = "l",
+  lwd = 2,
+  col = "#1f77b4",
+  xlab = "$x_1$",
+  ylab = "$x_2$",
+  xlim = c(-3, 3),
+  ylim = c(-3, 3),
+  asp = 1
+)
+grid()
+
+arrows(0, 0, 1, 1, lwd = 2.5, col = "#d62728", length = 0.1)
+
+legend(
+  "topleft",
+  legend = c(
+    "$\\bigcap \\mathcal{S}_{\\text{drs}} = \\mathcal{S}(\\mathbf{A}) = \\operatorname{span}\\left\\{\\begin{pmatrix} 1 \\\\ 1 \\end{pmatrix}\\right\\}$",
+    "$\\mathbf{v} = \\begin{pmatrix} 1 \\\\ 1 \\end{pmatrix}$"
+  ),
+  col = c("#1f77b4", "#d62728"),
+  lwd = c(2, 2.5),
+  bty = "n",
+  y.intersp = 1.8
+)
+
+dev.off()
+
+# Compile to PDF (uses TinyTeX's pdflatex automatically)
+pdftools::pdf_convert("span_plot.pdf", format = "png", dpi = 300)
+```
