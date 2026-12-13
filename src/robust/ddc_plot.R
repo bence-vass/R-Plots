@@ -18,31 +18,18 @@ X_corrupted[4, 3] <- -3.5
 X_corrupted[10, ] <- c(3.8, 4.1, 4.4, 3.6, 4.2)
 
 ddc_res <- cellWise::DDC(X_corrupted, DDCpars = list(silent = TRUE))
-X_diff <- abs(X_true - ddc_res$Ximp)
-ddc_residuals <- ddc_res$stdResid
-Ti_raw <- rowMeans(stats::pchisq(ddc_residuals^2, df = 1), na.rm = TRUE)
-# Under normal inliers, pchisq(Z^2, 1) is uniform with mean 0.5; subtracting
-# this centers the mean CDF score at zero, matching DDC's raw Ti.
-Ti_standardized <- (Ti_raw - 0.5 - ddc_res$medTi) / ddc_res$madTi
-Ti_comparison <- cbind(
-  DDC = as.numeric(ddc_res$Ti),
-  Standardized = Ti_standardized,
-  Raw_CDF = Ti_raw
-)
-
-flagged_cells <- matrix(
+cellwise_flags <- matrix(
   FALSE,
   nrow = nrow(X_corrupted),
   ncol = ncol(X_corrupted),
   dimnames = dimnames(X_corrupted)
 )
-flagged_cells[ddc_res$indcells] <- TRUE
+cellwise_flags[ddc_res$indcells] <- TRUE
+rowwise_flags <- rep(FALSE, nrow(X_corrupted))
 if (length(ddc_res$indrows) > 0) {
-  flagged_cells[ddc_res$indrows, ] <- TRUE
+  rowwise_flags[ddc_res$indrows] <- TRUE
 }
 shared_color_limit <- max(abs(c(X_corrupted, ddc_res$Ximp)))
-residual_color_limit <- max(abs(ddc_residuals), na.rm = TRUE)
-Ti_color_limit <- max(abs(Ti_comparison), na.rm = TRUE)
 
 image_dir <- "src/robust/images"
 if (!dir.exists(image_dir)) {
@@ -50,25 +37,12 @@ if (!dir.exists(image_dir)) {
 }
 output_file <- "src/robust/images/ddc_plot.png"
 
-png(
-  filename = output_file,
-  width = 4400,
-  height = 2100,
-  res = 300,
-  bg = "white"
-)
-layout(matrix(seq_len(4), nrow = 1), widths = c(5, 5, 5, 4.5))
-par(
-  mar = c(2.5, 4, 3, 1),
-  mgp = c(2.2, 0.7, 0),
-  las = 1
-)
-
 plot_matrix <- function(
   values,
   panel_title,
   color_limit,
-  flagged = NULL,
+  cellwise_flags = NULL,
+  rowwise_flags = NULL,
   x_limits = c(0.5, ncol(values) + 0.5),
   x_labels = parse(text = paste0("X[", seq_len(ncol(values)), "]")),
   plot_margins = par("mar"),
@@ -98,9 +72,14 @@ plot_matrix <- function(
       value <- values[obs, variable]
       relative_value <- abs(value) / color_limit
       color_idx <- round(relative_value * 100) + 1
-      is_flagged <- !is.null(flagged) && flagged[obs, variable]
-      cell_color <- if (is_flagged) {
+      is_rowwise <- !is.null(rowwise_flags) && rowwise_flags[obs]
+      is_cellwise <- !is.null(cellwise_flags) &&
+        cellwise_flags[obs, variable] && !is_rowwise
+      is_flagged <- is_cellwise || is_rowwise
+      cell_color <- if (is_cellwise) {
         plot_colors$outlier
+      } else if (is_rowwise) {
+        plot_colors$data_points
       } else {
         color_lut[color_idx]
       }
@@ -119,7 +98,7 @@ plot_matrix <- function(
         y = row_position,
         labels = sprintf("%.1f", value),
         col = if (is_flagged || relative_value > 0.55) "white" else "black",
-        cex = 1.1,
+        cex = 1,
         font = 2
       )
     }
@@ -130,6 +109,7 @@ plot_matrix <- function(
     pos = 0.5,
     at = seq_len(ncol(values)),
     labels = x_labels,
+    cex.axis = 1,
     lwd = 0,
     lwd.ticks = 1
   )
@@ -138,13 +118,40 @@ plot_matrix <- function(
     pos = 0.5,
     at = rev(seq_len(nrow(values))),
     labels = seq_len(nrow(values)),
-    cex.axis = 0.8,
+    cex.axis = 1,
     las = 1,
     lwd = 0,
     lwd.ticks = 1
   )
 }
 
+png(
+  filename = output_file,
+  width = 3384,
+  height = 2250,
+  res = 300,
+  bg = "white"
+)
+layout(
+  matrix(c(1, 2, 3, 4, 4, 4), nrow = 2, byrow = TRUE),
+  widths = c(5, 5, 5),
+  heights = c(7, 0.5)
+)
+par(
+  mar = c(2.5, 4, 3, 1),
+  mgp = c(2.2, 0.7, 0),
+  cex = 0.95,
+  cex.main = 1.2,
+  font.main = 2,
+  font.axis = 1,
+  las = 1
+)
+plot_matrix(
+  X_true,
+  "Clean data",
+  shared_color_limit,
+  plot_margins = c(2.5, 2.5, 3, 1)
+)
 plot_matrix(
   X_corrupted,
   "Data with outliers",
@@ -155,25 +162,19 @@ plot_matrix(
   ddc_res$Ximp,
   "DDC imputed",
   shared_color_limit,
-  flagged_cells,
+  cellwise_flags = cellwise_flags,
+  rowwise_flags = rowwise_flags,
   plot_margins = c(2.5, 2.5, 3, 1),
   y_label = ""
 )
-plot_matrix(
-  ddc_residuals,
-  "DDC residuals",
-  residual_color_limit,
-  plot_margins = c(2.5, 2.5, 3, 1),
-  y_label = ""
+par(mar = c(0, 0, 0, 0))
+plot.new()
+legend(
+  "center",
+  legend = c("Cellwise outlier", "Rowwise outlier"),
+  fill = c(plot_colors$outlier, plot_colors$data_points),
+  horiz = TRUE,
+  bty = "n"
 )
-plot_matrix(
-  Ti_comparison,
-  "Ti comparison",
-  Ti_color_limit,
-  x_labels = c("DDC", "Std.", "Raw"),
-  plot_margins = c(2.5, 2.5, 3, 1),
-  y_label = ""
-)
-
 dev.off()
 message("Saved PNG to ", output_file)

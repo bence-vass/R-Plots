@@ -59,30 +59,42 @@ imputed_ols_label <- sprintf(
   "OLS on imputed data (slope = %.2f)",
   unname(stats::coef(ddc_ols)[2])
 )
-ddc_inlier_residuals <- raw_data$X2[!flagged_observations] -
-  stats::predict(ddc_ols, newdata = raw_data[!flagged_observations, ])
-ddc_residual_scale <- stats::mad(
-  ddc_inlier_residuals,
-  constant = 1.4826
-)
 ddc_cutoff <- sqrt(stats::qchisq(ddc_result$DDCpars$tolProb, df = 1))
-ddc_band_width <- ddc_cutoff * ddc_residual_scale
-if (!is.finite(ddc_band_width) || ddc_band_width <= 0) {
-  stop("Could not calculate a positive DDC-based inlier band.")
+ddc_y_residual_model <- stats::lm(
+  standardized_residual ~ X1 + X2,
+  data = data.frame(
+    standardized_residual = ddc_result$stdResid[, "X2"],
+    raw_data
+  )
+)
+ddc_y_residual_coefficients <- stats::coef(ddc_y_residual_model)
+ddc_y_residual_fit_error <- max(
+  abs(stats::residuals(ddc_y_residual_model)),
+  na.rm = TRUE
+)
+if (
+  any(!is.finite(ddc_y_residual_coefficients)) ||
+    !is.finite(ddc_y_residual_fit_error) ||
+    ddc_y_residual_fit_error > 1e-8 ||
+    abs(ddc_y_residual_coefficients[["X2"]]) <= .Machine$double.eps
+) {
+  stop("Could not calculate a linear DDC-based X2 residual band.")
 }
 
 x_limits <- c(min(x_clean) - 0.5, max(marginal_x) + 1.5)
-ddc_fit_at_limits <- stats::predict(
-  ddc_ols,
-  newdata = data.frame(X1 = x_limits)
-)
+ddc_band_slope <- -ddc_y_residual_coefficients[["X1"]] /
+  ddc_y_residual_coefficients[["X2"]]
 ddc_band_limits <- data.frame(
-  intercept = unname(stats::coef(ddc_ols)[1] + c(-1, 1) * ddc_band_width),
-  slope = rep(unname(stats::coef(ddc_ols)[2]), 2)
+  intercept = (
+    c(-ddc_cutoff, ddc_cutoff) -
+      ddc_y_residual_coefficients[["(Intercept)"]]
+  ) / ddc_y_residual_coefficients[["X2"]],
+  slope = rep(unname(ddc_band_slope), 2)
 )
-ddc_band_y_limits <- c(
-  ddc_fit_at_limits - ddc_band_width,
-  ddc_fit_at_limits + ddc_band_width
+ddc_band_y_limits <- unlist(
+  lapply(ddc_band_limits$intercept, function(intercept) {
+    intercept + ddc_band_slope * x_limits
+  })
 )
 y_limits <- range(c(min(y_clean) - 1, max(y_clean) + 1, ddc_band_y_limits))
 
@@ -153,7 +165,7 @@ plot_ddc_flags <- ggplot() +
     aes(
       intercept = intercept,
       slope = slope,
-      colour = "DDC 99% limits"
+      colour = "DDC 99% X2 limits"
     ),
     linewidth = plot_line_styles$helper$linewidth,
     linetype = plot_line_styles$helper$linetype
@@ -185,13 +197,13 @@ plot_ddc_flags <- ggplot() +
       "Inliers",
       "DDC outliers",
       true_trend_label,
-      "DDC 99% limits"
+      "DDC 99% X2 limits"
     ),
     values = c(
       stats::setNames(plot_point_styles$inlier$colour, "Inliers"),
       stats::setNames(plot_point_styles$outlier$colour, "DDC outliers"),
       stats::setNames(plot_line_styles$trend$colour, true_trend_label),
-      stats::setNames(plot_line_styles$helper$colour, "DDC 99% limits")
+      stats::setNames(plot_line_styles$helper$colour, "DDC 99% X2 limits")
     )
   ) +
   scale_x_continuous(
