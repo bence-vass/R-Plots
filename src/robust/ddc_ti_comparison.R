@@ -25,77 +25,77 @@ Ti_raw <- rowMeans(stats::pchisq(ddc_res$stdResid^2, df = 1), na.rm = TRUE)
 Ti_standardized <- (Ti_raw - 0.5 - ddc_res$medTi) / ddc_res$madTi
 
 Ti_comparison <- data.frame(
-  Observation = rep(seq_len(sample_size), times = 3),
-  Metric = rep(c("DDC", "Standardized", "Raw CDF"), each = sample_size),
-  Score = c(as.numeric(ddc_res$Ti), Ti_standardized, Ti_raw)
+    Observation = rep(seq_len(sample_size), times = 3),
+    Metric = rep(c("DDC", "Standardized", "Raw CDF"), each = sample_size),
+    Score = c(as.numeric(ddc_res$Ti), Ti_standardized, Ti_raw)
 )
 Ti_comparison$Observation <- factor(
-  Ti_comparison$Observation,
-  levels = rev(seq_len(sample_size))
+    Ti_comparison$Observation,
+    levels = rev(seq_len(sample_size))
 )
 Ti_comparison$Metric <- factor(
-  Ti_comparison$Metric,
-  levels = c("DDC", "Standardized", "Raw CDF")
+    Ti_comparison$Metric,
+    levels = c("DDC", "Standardized", "Raw CDF")
 )
 Ti_comparison$Magnitude <- abs(Ti_comparison$Score)
 score_limit <- max(Ti_comparison$Magnitude)
 Ti_comparison$Label_color <- ifelse(
-  Ti_comparison$Magnitude / score_limit > 0.55,
-  "white",
-  "black"
+    Ti_comparison$Magnitude / score_limit > 0.55,
+    "white",
+    "black"
 )
 
 ti_plot <- ggplot(
-  Ti_comparison,
-  aes(x = Metric, y = Observation)
+    Ti_comparison,
+    aes(x = Metric, y = Observation)
 ) +
-  geom_tile(aes(fill = Magnitude), colour = "gray40", linewidth = 0.4) +
-  geom_text(
-    aes(label = sprintf("%.1f", Score), colour = Label_color),
-    fontface = "bold",
-    size = 3.5,
-    show.legend = FALSE
-  ) +
-  scale_fill_gradient(
-    low = "white",
-    high = "gray20",
-    limits = c(0, score_limit),
-    name = "|Score|"
-  ) +
-  scale_colour_identity() +
-  scale_x_discrete(expand = expansion(mult = 0)) +
-  scale_y_discrete(expand = expansion(mult = 0)) +
-  coord_fixed(ratio = 1, expand = FALSE) +
-  labs(
-    title = expression("DDC and calculated " * T[i] * " scores"),
-    subtitle = "DDC, standardized, and raw CDF scores",
-    x = NULL,
-    y = NULL
-  ) +
-  publication_theme() +
-  theme(
-    axis.line = element_blank(),
-    panel.grid = element_blank(),
-    panel.border = element_blank(),
-    legend.position = "bottom",
-    plot.title = element_text(hjust = 0.5),
-    axis.ticks = element_line(colour = "black", linewidth = 0.5),
-    axis.ticks.length = unit(0.15, "cm")
-  )
+    geom_tile(aes(fill = Magnitude), colour = "gray40", linewidth = 0.4) +
+    geom_text(
+        aes(label = sprintf("%.1f", Score), colour = Label_color),
+        fontface = "bold",
+        size = 3.5,
+        show.legend = FALSE
+    ) +
+    scale_fill_gradient(
+        low = "white",
+        high = "gray20",
+        limits = c(0, score_limit),
+        name = "|Score|"
+    ) +
+    scale_colour_identity() +
+    scale_x_discrete(expand = expansion(mult = 0)) +
+    scale_y_discrete(expand = expansion(mult = 0)) +
+    coord_fixed(ratio = 1, expand = FALSE) +
+    labs(
+        title = expression("DDC and calculated " * T[i] * " scores"),
+        subtitle = "DDC, standardized, and raw CDF scores",
+        x = NULL,
+        y = NULL
+    ) +
+    publication_theme() +
+    theme(
+        axis.line = element_blank(),
+        panel.grid = element_blank(),
+        panel.border = element_blank(),
+        legend.position = "bottom",
+        plot.title = element_text(hjust = 0.5),
+        axis.ticks = element_line(colour = "black", linewidth = 0.5),
+        axis.ticks.length = unit(0.15, "cm")
+    )
 
 image_dir <- "src/robust/images"
 if (!dir.exists(image_dir)) {
-  dir.create(image_dir, recursive = TRUE)
+    dir.create(image_dir, recursive = TRUE)
 }
 output_file <- "src/robust/images/ddc_ti_comparison.png"
 
 ggsave(
-  filename = output_file,
-  plot = ti_plot,
-  width = 4.5,
-  height = 10.5,
-  units = "in",
-  dpi = 300,
-  bg = "white"
+    filename = output_file,
+    plot = ti_plot,
+    width = 4.5,
+    height = 10.5,
+    units = "in",
+    dpi = 300,
+    bg = "white"
 )
 message("Saved PNG to ", output_file)
