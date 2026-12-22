@@ -10,7 +10,7 @@ run_robust_variable_selection <- function(
     n = 200,
     epsilon = 0.1,
     shift = 3,
-    sigma = 1,
+    sigma = 0.5,
     alpha = 0.05,
     seed = 1
 ) {
@@ -35,7 +35,8 @@ run_robust_variable_selection <- function(
     )
 
     # ---- Step 2: cellwise contamination (Alqallaf et al., 2009) -------------
-    # Each cell of X is independently replaced with probability epsilon by a draw from N(shift, sigma^2).
+    # Each cell of X is independently replaced with probability epsilon by an outlier drawn from
+    # N(mean + shift * sd, (sigma * sd)^2) of its column (shift and sigma in standard deviations).
     cat(
         "[2/6] Contaminating cells (epsilon =",
         epsilon,

@@ -8,16 +8,16 @@ library(mlbench)
 # Run from the repository root: Rscript src/simulation/experiments/run_experiments.R
 #
 # Output (one folder per experiment, one CSV per scenario, plus a combined CSV):
-#   src/simulation/replications/<experiment>/scenario_<id>.csv
-#   src/simulation/replications/<experiment>.csv
+#   src/simulation/v2/<experiment>/scenario_<id>.csv
+#   src/simulation/v2/<experiment>.csv
 # Finished scenarios are skipped, so an interrupted run can simply be restarted.
 
 N_REPLICATIONS <- 200
 SEED <- 1 # first seed; replication r uses seed SEED + r - 1
-PROGRESS_EVERY <- 5 # replications per worker between two progress lines
+PROGRESS_EVERY <- 10 # replications per worker between two progress lines
 N_WORKERS <- 20 # parallel worker processes
 BATCH_SIZE <- N_WORKERS * PROGRESS_EVERY # replications run (in parallel) before each progress line
-OUTPUT_DIR <- "src/simulation/replications"
+OUTPUT_DIR <- "src/simulation/v2"
 ALPHA <- 0.05
 # TRUE: Monte Carlo p-values whenever the Chi-Squared approximation is unreliable
 # (sparse tables); accurate but several times slower. FALSE: asymptotic p-values.
@@ -31,8 +31,8 @@ BASE <- list(
     extra_noise = 0, # noise variables added on top of the 10 Friedman variables
     noise_sd = 1, # noise sd of y in the Friedman #1 model
     epsilon = 0.1, # cell contamination probability
-    shift = 5, # mean of the outlier distribution
-    sigma = 1, # sd of the outlier distribution
+    shift = 3, # distance of the outlier mean from the column mean, in column sds
+    sigma = 0.5, # sd of the outliers, in column sds
     placement = "all", # which X columns may be contaminated: all / informative / noise
     contaminate_y = FALSE, # also contaminate the response
     paradigm = "cellwise" # cellwise or casewise
@@ -69,10 +69,9 @@ EXPERIMENTS <- list(
         epsilon = c(0.01, 0.02, 0.05, 0.1, 0.2)
     ),
 
-    # 2. how large are the outliers? (mean and spread of the outlier values)
+    # 2. how far away are the outliers? (sigma stays at its default)
     exp2_outlier_size = make_scenarios(
-        shift = c(1, 2, 3, 5, 10),
-        sigma = c(0.1, 1, 3)
+        shift = c(1, 2, 3, 5, 10)
     ),
 
     # 3. sample size, and with/without 10 extra pure-noise variables
@@ -97,8 +96,11 @@ EXPERIMENTS <- list(
     ),
 
     # 7. single outlying cells (cellwise) versus whole outlying rows (casewise)
+    # 7. single outlying cells (cellwise) versus whole outlying rows (casewise); epsilon = 0.05
+    # keeps the share of affected rows (about 40%) below one half
     exp7_cellwise_vs_casewise = make_scenarios(
-        paradigm = c("cellwise", "casewise")
+        paradigm = c("cellwise", "casewise"),
+        epsilon = 0.05
     )
 )
 
@@ -353,7 +355,7 @@ run_replication <- function(scenario, replication, experiment = NA_character_) {
 
 EXPERIMENT_DESCRIPTIONS <- c(
     exp1_contamination_level = "Varies the cell contamination probability epsilon. Shows how quickly the non-robust selection breaks down and where DDC stops matching the oracle (the oracle pipeline is the uncontaminated reference).",
-    exp2_outlier_size = "Varies the mean (shift) and sd (sigma) of the outlier distribution. Shows which outliers hurt the non-robust selection and which ones DDC can still detect.",
+    exp2_outlier_size = "Varies the outlier distance (shift) from the column mean, in column standard deviations; the spread sigma stays at its default. Shows which outliers hurt the non-robust selection and which ones DDC can still detect.",
     exp3_sample_size_dimension = "Varies the sample size n and adds extra pure-noise variables (extra_noise). Checks scaling of the test power and of DDC with n and p.",
     exp4_response_noise = "Varies the noise sd of y in the Friedman #1 model. Checks how the benefit of cleaning depends on the signal-to-noise ratio.",
     exp5_contamination_placement = "Contaminates all, only the informative (x1-x5) or only the noise (x6-x10) variables. Shows whether damage comes from masking signal or from creating spurious dependence.",
@@ -368,8 +370,8 @@ COLUMN_DICTIONARY <- c(
     extra_noise = "Pure-noise variables added on top of the 10 Friedman #1 variables.",
     noise_sd = "Noise sd of y in the Friedman #1 model.",
     epsilon = "Cellwise contamination probability (Alqallaf et al., 2009); for casewise, the row probability is 1 - (1 - epsilon)^(number of contaminable columns).",
-    shift = "Mean of the outlier distribution N(shift, sigma^2) (for y: mean(y) + shift * sd(y)).",
-    sigma = "Sd of the outlier distribution (for y: sigma * sd(y)).",
+    shift = "Distance of the outlier mean from the column mean, in column standard deviations (outliers ~ N(mean + shift * sd, (sigma * sd)^2); the same for y).",
+    sigma = "Sd of the outliers, in column standard deviations.",
     placement = "Which X columns may be contaminated: all, informative (x1-x5) or noise (x6 onwards).",
     contaminate_y = "Whether the response was also contaminated (DDC then runs on [X, y]).",
     paradigm = "cellwise or casewise contamination.",
@@ -411,7 +413,7 @@ write_explanation <- function(name, scenarios) {
         "## Setup",
         "",
         "- Data: Friedman #1 (x1-x5 informative, remaining variables noise), predictors uniform on [0, 1]",
-        "- Contamination: cellwise paradigm of Alqallaf, Van Aelst, Yohai & Zamar (2009), X_tilde = (1 - B) X + B Z, B ~ Bernoulli(epsilon), Z ~ N(shift, sigma^2)",
+        "- Contamination: cellwise paradigm of Alqallaf, Van Aelst, Yohai & Zamar (2009), X_tilde = (1 - B) X + B Z, B ~ Bernoulli(epsilon), Z ~ N(mean + shift * sd, (sigma * sd)^2) per column",
         "- Cleaning: DDC (Rousseeuw & Van den Bossche, 2018)",
         "- Selection: model-free backward elimination (Li, Cook & Nachtsheim, 2005) with the gridded Chi-Squared test",
         paste0("- Significance level alpha: ", ALPHA),
@@ -453,6 +455,18 @@ write_explanation <- function(name, scenarios) {
 }
 
 # ---- Step 7: run all experiments and save ---------------------------------------------
+#' Row-binds data frames that may have different columns; missing columns become NA.
+bind_rows_fill <- function(frames) {
+    all_columns <- unique(unlist(lapply(frames, names)))
+    frames <- lapply(frames, function(frame) {
+        for (column in setdiff(all_columns, names(frame))) {
+            frame[[column]] <- NA
+        }
+        frame[all_columns]
+    })
+    do.call(rbind, frames)
+}
+
 #' Output file of a scenario: scenario_01.csv, scenario_02.csv, ... in the experiment folder.
 #' A scenario whose file already exists is skipped.
 scenario_file_path <- function(experiment_dir, scenario_id) {
@@ -586,9 +600,9 @@ run_experiment <- function(name, scenarios) {
         ))
     }
 
-    # combine only the files that belong to the current scenarios (ignores stale results)
-    combined <- do.call(
-        rbind,
+    # combine the files of the current scenarios; files from older versions may lack
+    # some columns (e.g. seed, simulate), which are filled with NA
+    combined <- bind_rows_fill(
         lapply(scenario_files, read.csv, stringsAsFactors = FALSE)
     )
     write.csv(

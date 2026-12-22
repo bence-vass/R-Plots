@@ -7,9 +7,9 @@
   - Predictors uniform on [0, 1], Gaussian noise, chosen n and p
 - Outlier / corruption model
   - Cellwise contamination paradigm (Alqallaf, Van Aelst, Yohai & Zamar, 2009, "Propagation of outliers in multivariate data", Annals of Statistics 37(1))
-  - Each cell is contaminated independently: X_tilde = (1 - B) * X + B * Z, B ~ Bernoulli(epsilon), Z ~ N(shift, sigma^2)
+  - Each cell is contaminated independently: X_tilde = (1 - B) * X + B * Z, B ~ Bernoulli(epsilon), Z ~ N(mean + shift * sd, (sigma * sd)^2) per column (shift and sigma in standard deviations, default shift = 3, sigma = 0.5)
   - Contrast with the casewise (rowwise) paradigm; fraction of affected rows is 1 - (1 - epsilon)^p
-  - Contamination probability epsilon, shift (mean) and sigma of the outlier distribution
+  - Contamination probability epsilon, shift (outlier distance from the column mean, in standard deviations) and sigma (outlier spread, in standard deviations)
   - Original data kept alongside the corrupted data; corrupted cell indices recorded (see `generate_data.R`)
   - Cleaning step: DDC (Detecting Deviating Cells, Rousseeuw & Van den Bossche, 2018, "Detecting deviating data cells", Technometrics 60(2)) before variable selection
 - Methods under comparison (gridded Chi-squared selection, baselines)
@@ -26,7 +26,7 @@
   - Experiment 1 – contamination level: vary epsilon (0.01, 0.02, 0.05, 0.1, 0.2) at fixed shift and sigma
     - Expected: non-robust degrades quickly, robust stays near oracle until DDC breaks down
     - No epsilon = 0 / shift = 0 scenarios: that is the clean data, already covered by the oracle pipeline in every scenario
-  - Experiment 2 – outlier size: vary shift (1, 2, 3, 5, 10) and sigma (0.1, 1, 3)
+  - Experiment 2 – outlier size: vary shift (1, 2, 3, 5, 10 standard deviations) at fixed sigma
     - Shows which outliers matter: large, far-away outliers vs. small outliers hidden inside the data range
     - Small shifts are hard for DDC to detect, so the robust gain should vanish or turn into a loss
   - Experiment 3 – sample size and dimension: vary n (100, 200, 500, 1000) and p (add more noise variables)
@@ -35,9 +35,9 @@
   - Experiment 5 – contamination placement: contaminate only informative variables, only noise variables, or all
     - Shows if the damage comes from masking true signal or from creating spurious dependence
   - Experiment 6 – contaminated response: also corrupt y (cellwise on [X, y]) and run DDC on the joint matrix
-  - Experiment 7 – contamination paradigm: cellwise vs. casewise (rowwise) outliers at the same fraction of affected rows
+  - Experiment 7 – contamination paradigm: cellwise vs. casewise (rowwise) outliers at the same fraction of affected rows (epsilon = 0.05, about 40% of rows, to stay below half of the data)
   - Replication: at least 100–500 repetitions per scenario with different seeds; report Monte Carlo standard errors
-  - Implementation: `experiments/run_experiments.R` runs experiments 1–7 with 200 replications per scenario (seed = replication number, so scenarios are paired) and writes one CSV per scenario plus a combined CSV per experiment to `replications/`; experiment 8 is not implemented
+  - Implementation: `experiments/run_experiments.R` runs experiments 1–7 with 200 replications per scenario (seed = replication number, so scenarios are paired) and writes one CSV per scenario plus a combined CSV per experiment to `v2/`; experiment 8 is not implemented
   - Quantities to record per replication
     - Selected set, true positives (TP), false positives (FP), false negatives (FN)
     - DDC detection quality: cell-level precision and recall against the known contaminated cells, row-level flags
