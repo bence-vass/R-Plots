@@ -1,0 +1,16 @@
+"epsilon","pipeline","all_relevant_found","no_false_positive","exact_recovery","mean_false_positives","mean_missed","mean_selected"
+0.01,"Clean data (oracle)",0.895,0.84,0.755,0.165,0.11,5.055
+0.01,"Corrupted data (non-robust)",0.73,0.845,0.615,0.17,0.31,4.86
+0.01,"DDC + gridded Chi-Squared (robust)",0.81,0.875,0.7,0.14,0.22,4.92
+0.02,"Clean data (oracle)",0.895,0.84,0.755,0.165,0.11,5.055
+0.02,"Corrupted data (non-robust)",0.525,0.805,0.41,0.205,0.585,4.62
+0.02,"DDC + gridded Chi-Squared (robust)",0.685,0.865,0.575,0.145,0.35,4.795
+0.05,"Clean data (oracle)",0.895,0.84,0.755,0.165,0.11,5.055
+0.05,"Corrupted data (non-robust)",0.27,0.76,0.205,0.28,1.02,4.26
+0.05,"DDC + gridded Chi-Squared (robust)",0.41,0.845,0.35,0.17,0.77,4.4
+0.1,"Clean data (oracle)",0.895,0.84,0.755,0.165,0.11,5.055
+0.1,"Corrupted data (non-robust)",0.085,0.845,0.075,0.175,1.815,3.36
+0.1,"DDC + gridded Chi-Squared (robust)",0.115,0.87,0.095,0.15,1.61,3.54
+0.2,"Clean data (oracle)",0.895,0.84,0.755,0.165,0.11,5.055
+0.2,"Corrupted data (non-robust)",0.02,0.875,0.02,0.13,2.545,2.585
+0.2,"DDC + gridded Chi-Squared (robust)",0.015,0.875,0.015,0.135,2.56,2.575

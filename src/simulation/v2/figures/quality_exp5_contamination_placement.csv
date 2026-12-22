@@ -1,0 +1,10 @@
+"placement","pipeline","all_relevant_found","no_false_positive","exact_recovery","mean_false_positives","mean_missed","mean_selected"
+"all","Clean data (oracle)",0.895,0.84,0.755,0.165,0.11,5.055
+"all","Corrupted data (non-robust)",0.085,0.845,0.075,0.175,1.815,3.36
+"all","DDC + gridded Chi-Squared (robust)",0.115,0.87,0.095,0.15,1.61,3.54
+"informative","Clean data (oracle)",0.895,0.84,0.755,0.165,0.11,5.055
+"informative","Corrupted data (non-robust)",0.06,0.87,0.05,0.14,1.78,3.36
+"informative","DDC + gridded Chi-Squared (robust)",0.115,0.915,0.105,0.095,1.595,3.5
+"noise","Clean data (oracle)",0.895,0.84,0.755,0.165,0.11,5.055
+"noise","Corrupted data (non-robust)",0.88,0.76,0.685,0.25,0.12,5.13
+"noise","DDC + gridded Chi-Squared (robust)",0.875,0.735,0.63,0.29,0.135,5.155

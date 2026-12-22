@@ -1,0 +1,61 @@
+"paradigm","pipeline","variable","frequency"
+"casewise","Clean data (oracle)","x1",1
+"casewise","Clean data (oracle)","x2",1
+"casewise","Clean data (oracle)","x3",0.945
+"casewise","Clean data (oracle)","x4",1
+"casewise","Clean data (oracle)","x5",0.945
+"casewise","Clean data (oracle)","x6",0.02
+"casewise","Clean data (oracle)","x7",0.06
+"casewise","Clean data (oracle)","x8",0.035
+"casewise","Clean data (oracle)","x9",0.03
+"casewise","Clean data (oracle)","x10",0.02
+"casewise","Corrupted data (non-robust)","x1",0.105
+"casewise","Corrupted data (non-robust)","x2",0.07
+"casewise","Corrupted data (non-robust)","x3",0.195
+"casewise","Corrupted data (non-robust)","x4",0.58
+"casewise","Corrupted data (non-robust)","x5",0.02
+"casewise","Corrupted data (non-robust)","x6",0.07
+"casewise","Corrupted data (non-robust)","x7",0.07
+"casewise","Corrupted data (non-robust)","x8",0.065
+"casewise","Corrupted data (non-robust)","x9",0.105
+"casewise","Corrupted data (non-robust)","x10",0.07
+"casewise","DDC + gridded Chi-Squared (robust)","x1",0.1
+"casewise","DDC + gridded Chi-Squared (robust)","x2",0.095
+"casewise","DDC + gridded Chi-Squared (robust)","x3",0.19
+"casewise","DDC + gridded Chi-Squared (robust)","x4",0.555
+"casewise","DDC + gridded Chi-Squared (robust)","x5",0.015
+"casewise","DDC + gridded Chi-Squared (robust)","x6",0.08
+"casewise","DDC + gridded Chi-Squared (robust)","x7",0.06
+"casewise","DDC + gridded Chi-Squared (robust)","x8",0.09
+"casewise","DDC + gridded Chi-Squared (robust)","x9",0.11
+"casewise","DDC + gridded Chi-Squared (robust)","x10",0.09
+"cellwise","Clean data (oracle)","x1",1
+"cellwise","Clean data (oracle)","x2",1
+"cellwise","Clean data (oracle)","x3",0.945
+"cellwise","Clean data (oracle)","x4",1
+"cellwise","Clean data (oracle)","x5",0.945
+"cellwise","Clean data (oracle)","x6",0.02
+"cellwise","Clean data (oracle)","x7",0.06
+"cellwise","Clean data (oracle)","x8",0.035
+"cellwise","Clean data (oracle)","x9",0.03
+"cellwise","Clean data (oracle)","x10",0.02
+"cellwise","Corrupted data (non-robust)","x1",0.965
+"cellwise","Corrupted data (non-robust)","x2",0.955
+"cellwise","Corrupted data (non-robust)","x3",0.41
+"cellwise","Corrupted data (non-robust)","x4",1
+"cellwise","Corrupted data (non-robust)","x5",0.65
+"cellwise","Corrupted data (non-robust)","x6",0.05
+"cellwise","Corrupted data (non-robust)","x7",0.08
+"cellwise","Corrupted data (non-robust)","x8",0.09
+"cellwise","Corrupted data (non-robust)","x9",0.03
+"cellwise","Corrupted data (non-robust)","x10",0.03
+"cellwise","DDC + gridded Chi-Squared (robust)","x1",0.985
+"cellwise","DDC + gridded Chi-Squared (robust)","x2",0.98
+"cellwise","DDC + gridded Chi-Squared (robust)","x3",0.53
+"cellwise","DDC + gridded Chi-Squared (robust)","x4",1
+"cellwise","DDC + gridded Chi-Squared (robust)","x5",0.735
+"cellwise","DDC + gridded Chi-Squared (robust)","x6",0.02
+"cellwise","DDC + gridded Chi-Squared (robust)","x7",0.045
+"cellwise","DDC + gridded Chi-Squared (robust)","x8",0.055
+"cellwise","DDC + gridded Chi-Squared (robust)","x9",0.03
+"cellwise","DDC + gridded Chi-Squared (robust)","x10",0.02

@@ -4,7 +4,7 @@ source("bsc_backup/methods/eval.R")
 library(cellWise)
 library(mlbench)
 
-# Runs experiments 1-7 of src/simulation/simulation.md.
+# Runs experiments 1-7, 2b and 1b of src/simulation/simulation.md.
 # Run from the repository root: Rscript src/simulation/experiments/run_experiments.R
 #
 # Output (one folder per experiment, one CSV per scenario, plus a combined CSV):
@@ -95,12 +95,24 @@ EXPERIMENTS <- list(
         contaminate_y = c(FALSE, TRUE)
     ),
 
-    # 7. single outlying cells (cellwise) versus whole outlying rows (casewise)
     # 7. single outlying cells (cellwise) versus whole outlying rows (casewise); epsilon = 0.05
     # keeps the share of affected rows (about 40%) below one half
     exp7_cellwise_vs_casewise = make_scenarios(
         paradigm = c("cellwise", "casewise"),
         epsilon = 0.05
+    ),
+
+    # 2b. finer grid of the outlier distance around the point where DDC starts to detect
+    # the outliers (recall jumps between 3 and 5 standard deviations in experiment 2)
+    exp2b_outlier_size_fine = make_scenarios(
+        shift = c(2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 8)
+    ),
+
+    # 1b. contamination level again, but with outliers that DDC detects (shift = 5), so the
+    # effect of cleaning is visible; 0.15 and 0.3 are added to find the breakdown point
+    exp1b_contamination_level_shift5 = make_scenarios(
+        epsilon = c(0.01, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3),
+        shift = 5
     )
 )
 
@@ -360,7 +372,9 @@ EXPERIMENT_DESCRIPTIONS <- c(
     exp4_response_noise = "Varies the noise sd of y in the Friedman #1 model. Checks how the benefit of cleaning depends on the signal-to-noise ratio.",
     exp5_contamination_placement = "Contaminates all, only the informative (x1-x5) or only the noise (x6-x10) variables. Shows whether damage comes from masking signal or from creating spurious dependence.",
     exp6_contaminated_response = "Optionally contaminates the response y too; DDC is then run on [X, y] jointly.",
-    exp7_cellwise_vs_casewise = "Compares cellwise contamination with casewise (whole-row) contamination at the same expected share of affected rows."
+    exp7_cellwise_vs_casewise = "Compares cellwise contamination with casewise (whole-row) contamination at the same expected share of affected rows.",
+    exp2b_outlier_size_fine = "Finer grid of the outlier distance (shift, 2 to 8 standard deviations) to locate where DDC starts to detect the outliers and the cleaning starts to help.",
+    exp1b_contamination_level_shift5 = "Contamination level epsilon (0.01 to 0.3) with outliers at 5 standard deviations, which DDC detects reliably (experiment 2). Shows the effect of cleaning at different contamination levels and where DDC breaks down."
 )
 
 COLUMN_DICTIONARY <- c(
@@ -405,6 +419,17 @@ COLUMN_DICTIONARY <- c(
 
 #' Explanation file next to the combined CSV: what was run, the setup, and a column dictionary.
 write_explanation <- function(name, scenarios) {
+    # settings that have the same value in every scenario of this experiment
+    constant_settings <- names(BASE)[vapply(
+        names(BASE),
+        function(b) length(unique(scenarios[[b]])) == 1,
+        logical(1)
+    )]
+    constant_values <- vapply(
+        constant_settings,
+        function(b) as.character(scenarios[[b]][1]),
+        character(1)
+    )
     lines <- c(
         paste0("# ", name),
         "",
@@ -434,9 +459,9 @@ write_explanation <- function(name, scenarios) {
         ),
         "- Each scenario x replication has 3 rows in the CSV, one per pipeline",
         "",
-        "## Base scenario (values not varied in this experiment)",
+        "## Settings that are the same in all scenarios of this experiment",
         "",
-        paste0("- ", names(BASE), " = ", unlist(BASE)),
+        paste0("- ", constant_settings, " = ", constant_values),
         "",
         "## Varied in this experiment",
         "",

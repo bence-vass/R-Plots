@@ -12,10 +12,10 @@ Contaminates all, only the informative (x1-x5) or only the noise (x6-x10) variab
 - Monte Carlo p-values (simulate): FALSE
 - Replications per scenario: 200 (seed = 1 + replication - 1)
 - Scenarios: 3
-- Created: 2026-12-22 19:51:13, R version 4.6.2 (2026-10-29 ucrt)
+- Created: 2026-12-22 20:36:21, R version 4.6.2 (2026-10-29 ucrt)
 - Each scenario x replication has 3 rows in the CSV, one per pipeline
 
-## Base scenario (values not varied in this experiment)
+## Settings that are the same in all scenarios of this experiment
 
 - n = 100
 - extra_noise = 0
@@ -23,7 +23,6 @@ Contaminates all, only the informative (x1-x5) or only the noise (x6-x10) variab
 - epsilon = 0.1
 - shift = 3
 - sigma = 0.5
-- placement = all
 - contaminate_y = FALSE
 - paradigm = cellwise
 

@@ -1,0 +1,7 @@
+"paradigm","pipeline","all_relevant_found","no_false_positive","exact_recovery","mean_false_positives","mean_missed","mean_selected"
+"casewise","Clean data (oracle)",0.895,0.84,0.755,0.165,0.11,5.055
+"casewise","Corrupted data (non-robust)",0,0.64,0,0.38,4.03,1.35
+"casewise","DDC + gridded Chi-Squared (robust)",0,0.615,0,0.43,4.045,1.385
+"cellwise","Clean data (oracle)",0.895,0.84,0.755,0.165,0.11,5.055
+"cellwise","Corrupted data (non-robust)",0.27,0.76,0.205,0.28,1.02,4.26
+"cellwise","DDC + gridded Chi-Squared (robust)",0.41,0.845,0.35,0.17,0.77,4.4

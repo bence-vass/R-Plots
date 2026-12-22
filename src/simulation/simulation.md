@@ -1,5 +1,7 @@
 # Simulation chapter – what to write about
 
+> The written chapter based on the finished simulations is in [chapter.md](chapter.md). The figure script is `plots/plot_results.R`. This file is the original outline and experiment plan.
+
 - Goal of the simulation study (what question it answers, which methods are compared)
 - Data-generating process: the Friedman #1 synthetic dataset
   - y = 10 sin(pi x1 x2) + 20 (x3 - 0.5)^2 + 10 x4 + 5 x5 + noise
@@ -29,6 +31,8 @@
   - Experiment 2 – outlier size: vary shift (1, 2, 3, 5, 10 standard deviations) at fixed sigma
     - Shows which outliers matter: large, far-away outliers vs. small outliers hidden inside the data range
     - Small shifts are hard for DDC to detect, so the robust gain should vanish or turn into a loss
+  - Experiment 2b – outlier distance, finer grid (2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 8 sd): where does DDC start to detect and the cleaning start to help
+  - Experiment 1b – contamination level (0.01–0.3) with shift = 5, so the effect of cleaning is visible
   - Experiment 3 – sample size and dimension: vary n (100, 200, 500, 1000) and p (add more noise variables)
     - Checks if DDC imputation and the test power scale, and the effect of the 1 - (1 - epsilon)^p row propagation
   - Experiment 4 – noise level of y: vary the Friedman noise sd (0.5, 1, 2)

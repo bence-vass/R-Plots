@@ -1,0 +1,10 @@
+"noise_sd","pipeline","all_relevant_found","no_false_positive","exact_recovery","mean_false_positives","mean_missed","mean_selected"
+0.5,"Clean data (oracle)",0.92,0.89,0.815,0.12,0.09,5.03
+0.5,"Corrupted data (non-robust)",0.09,0.815,0.075,0.195,1.675,3.52
+0.5,"DDC + gridded Chi-Squared (robust)",0.155,0.82,0.125,0.205,1.46,3.745
+1,"Clean data (oracle)",0.895,0.84,0.755,0.165,0.11,5.055
+1,"Corrupted data (non-robust)",0.085,0.845,0.075,0.175,1.815,3.36
+1,"DDC + gridded Chi-Squared (robust)",0.115,0.87,0.095,0.15,1.61,3.54
+2,"Clean data (oracle)",0.57,0.91,0.52,0.09,0.555,4.535
+2,"Corrupted data (non-robust)",0.02,0.84,0.02,0.18,2.17,3.01
+2,"DDC + gridded Chi-Squared (robust)",0.025,0.835,0.025,0.175,2.01,3.165

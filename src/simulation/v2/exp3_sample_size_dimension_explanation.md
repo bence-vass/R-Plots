@@ -12,13 +12,11 @@ Varies the sample size n and adds extra pure-noise variables (extra_noise). Chec
 - Monte Carlo p-values (simulate): FALSE
 - Replications per scenario: 200 (seed = 1 + replication - 1)
 - Scenarios: 8
-- Created: 2026-12-22 19:47:36, R version 4.6.2 (2026-10-29 ucrt)
+- Created: 2026-12-22 20:36:20, R version 4.6.2 (2026-10-29 ucrt)
 - Each scenario x replication has 3 rows in the CSV, one per pipeline
 
-## Base scenario (values not varied in this experiment)
+## Settings that are the same in all scenarios of this experiment
 
-- n = 100
-- extra_noise = 0
 - noise_sd = 1
 - epsilon = 0.1
 - shift = 3

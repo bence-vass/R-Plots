@@ -12,20 +12,19 @@ Compares cellwise contamination with casewise (whole-row) contamination at the s
 - Monte Carlo p-values (simulate): FALSE
 - Replications per scenario: 200 (seed = 1 + replication - 1)
 - Scenarios: 2
-- Created: 2026-12-22 19:53:15, R version 4.6.2 (2026-10-29 ucrt)
+- Created: 2026-12-22 20:36:21, R version 4.6.2 (2026-10-29 ucrt)
 - Each scenario x replication has 3 rows in the CSV, one per pipeline
 
-## Base scenario (values not varied in this experiment)
+## Settings that are the same in all scenarios of this experiment
 
 - n = 100
 - extra_noise = 0
 - noise_sd = 1
-- epsilon = 0.1
+- epsilon = 0.05
 - shift = 3
 - sigma = 0.5
 - placement = all
 - contaminate_y = FALSE
-- paradigm = cellwise
 
 ## Varied in this experiment
 
