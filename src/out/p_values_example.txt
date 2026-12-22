@@ -1,0 +1,79 @@
+
+=== Step 1: active = {x1, x2} ===
+              x1      x2
+k = 2  1.000e+00 0.65390
+k = 3  2.110e-06 0.51170
+k = 4  4.998e-04 0.22540
+k = 5  4.998e-04 0.41330
+k = 6  4.998e-04 0.72510
+k = 7  4.998e-04 0.78960
+k = 8  4.998e-04 0.69470
+k = 9  4.998e-04 0.03898
+k = 10 4.998e-04 0.77910
+
+First quartile of p-values:
+       x1        x2 
+0.0004998 0.4133000 
+
+LaTeX table:
+\begin{tabular}{ccc}
+\hline
+$k$ & $\mathbf{x}_{1}$ & $\mathbf{x}_{2}$ \\
+\hline
+2 & $    1$ & $0.6539$ \\
+3 & $2.11 \times 10^{-6}$ & $0.5117$ \\
+4 & $0.0004998$ & $0.2254$ \\
+5 & $0.0004998$ & $0.4133$ \\
+6 & $0.0004998$ & $0.7251$ \\
+7 & $0.0004998$ & $0.7896$ \\
+8 & $0.0004998$ & $0.6947$ \\
+9 & $0.0004998$ & $0.03898$ \\
+10 & $0.0004998$ & $0.7791$ \\
+\hline\hline
+$Q_1$ & $0.0004998$ & $0.4133$ \\
+\hline
+\end{tabular}
+
+Assertion passed: quartiles match gridded_chi_squared().
+Remove x2 (quartile p = 0.4133 >= 0.05).
+
+=== Step 2: active = {x1} ===
+              x1
+k = 2  1.000e+00
+k = 3  6.093e-09
+k = 4  4.998e-04
+k = 5  4.998e-04
+k = 6  4.998e-04
+k = 7  4.998e-04
+k = 8  4.998e-04
+k = 9  4.998e-04
+k = 10 4.998e-04
+
+First quartile of p-values:
+       x1 
+0.0004998 
+
+LaTeX table:
+\begin{tabular}{cc}
+\hline
+$k$ & $\mathbf{x}_{1}$ \\
+\hline
+2 & $    1$ \\
+3 & $6.093 \times 10^{-9}$ \\
+4 & $0.0004998$ \\
+5 & $0.0004998$ \\
+6 & $0.0004998$ \\
+7 & $0.0004998$ \\
+8 & $0.0004998$ \\
+9 & $0.0004998$ \\
+10 & $0.0004998$ \\
+\hline\hline
+$Q_1$ & $0.0004998$ \\
+\hline
+\end{tabular}
+
+Assertion passed: quartiles match gridded_chi_squared().
+Remove nothing: all quartile p-values < 0.05 (largest: x1, p = 0.0004998).
+
+Conclusion:
+Selected predictors: x1. Removed: x2.

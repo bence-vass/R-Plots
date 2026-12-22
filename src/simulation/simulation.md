@@ -1,0 +1,62 @@
+# Simulation chapter – what to write about
+
+- Goal of the simulation study (what question it answers, which methods are compared)
+- Data-generating process: the Friedman #1 synthetic dataset
+  - y = 10 sin(pi x1 x2) + 20 (x3 - 0.5)^2 + 10 x4 + 5 x5 + noise
+  - x1..x5 informative, remaining features are pure noise
+  - Predictors uniform on [0, 1], Gaussian noise, chosen n and p
+- Outlier / corruption model
+  - Cellwise contamination paradigm (Alqallaf, Van Aelst, Yohai & Zamar, 2009, "Propagation of outliers in multivariate data", Annals of Statistics 37(1))
+  - Each cell is contaminated independently: X_tilde = (1 - B) * X + B * Z, B ~ Bernoulli(epsilon), Z ~ N(shift, sigma^2)
+  - Contrast with the casewise (rowwise) paradigm; fraction of affected rows is 1 - (1 - epsilon)^p
+  - Contamination probability epsilon, shift (mean) and sigma of the outlier distribution
+  - Original data kept alongside the corrupted data; corrupted cell indices recorded (see `generate_data.R`)
+  - Cleaning step: DDC (Detecting Deviating Cells, Rousseeuw & Van den Bossche, 2018, "Detecting deviating data cells", Technometrics 60(2)) before variable selection
+- Methods under comparison (gridded Chi-squared selection, baselines)
+  - Model-free variable selection (Li, Cook & Nachtsheim, 2005, "Model-free variable selection", JRSS-B 67(2), 285–299)
+- Simulation design
+  - Parameter grid (n, p, noise level, contamination rate, shift size)
+  - Number of replications, random seeds, reproducibility
+- Evaluation metrics (true/false positive rate of selected variables, exact recovery, runtime)
+- Proposed experiments: does robustification help, and how (non-robust vs. DDC + gridded Chi-squared)
+  - Three pipelines on identical data and seeds
+    - Oracle: gridded Chi-squared on the clean data (upper bound)
+    - Non-robust: gridded Chi-squared on the corrupted data (baseline)
+    - Robust: DDC, then gridded Chi-squared on the imputed data
+  - Experiment 1 – contamination level: vary epsilon (0.01, 0.02, 0.05, 0.1, 0.2) at fixed shift and sigma
+    - Expected: non-robust degrades quickly, robust stays near oracle until DDC breaks down
+    - No epsilon = 0 / shift = 0 scenarios: that is the clean data, already covered by the oracle pipeline in every scenario
+  - Experiment 2 – outlier size: vary shift (1, 2, 3, 5, 10) and sigma (0.1, 1, 3)
+    - Shows which outliers matter: large, far-away outliers vs. small outliers hidden inside the data range
+    - Small shifts are hard for DDC to detect, so the robust gain should vanish or turn into a loss
+  - Experiment 3 – sample size and dimension: vary n (100, 200, 500, 1000) and p (add more noise variables)
+    - Checks if DDC imputation and the test power scale, and the effect of the 1 - (1 - epsilon)^p row propagation
+  - Experiment 4 – noise level of y: vary the Friedman noise sd (0.5, 1, 2)
+  - Experiment 5 – contamination placement: contaminate only informative variables, only noise variables, or all
+    - Shows if the damage comes from masking true signal or from creating spurious dependence
+  - Experiment 6 – contaminated response: also corrupt y (cellwise on [X, y]) and run DDC on the joint matrix
+  - Experiment 7 – contamination paradigm: cellwise vs. casewise (rowwise) outliers at the same fraction of affected rows
+  - Replication: at least 100–500 repetitions per scenario with different seeds; report Monte Carlo standard errors
+  - Implementation: `experiments/run_experiments.R` runs experiments 1–7 with 200 replications per scenario (seed = replication number, so scenarios are paired) and writes one CSV per scenario plus a combined CSV per experiment to `replications/`; experiment 8 is not implemented
+  - Quantities to record per replication
+    - Selected set, true positives (TP), false positives (FP), false negatives (FN)
+    - DDC detection quality: cell-level precision and recall against the known contaminated cells, row-level flags
+    - Imputation error: mean squared error of the imputed cells vs. the original values
+    - Runtime of each pipeline
+  - Metrics derived from them
+    - TPR, FPR (or FDR), F1, exact-recovery rate P(selected = {x1..x5})
+    - Selection-agreement with the oracle (Jaccard index)
+    - Selection frequency of each variable across replications (stability plot)
+    - Relative improvement = (metric_robust - metric_nonrobust) / (metric_oracle - metric_nonrobust), the share of the loss recovered
+  - Analysis and what can be concluded
+    - Paired comparison per seed (McNemar test on exact recovery, paired t-test or Wilcoxon on F1) for significance of the improvement
+    - Where does the gain appear: heatmaps of exact recovery over (epsilon, shift)
+    - Breakdown point: the epsilon at which the robust pipeline stops matching the oracle
+    - Type of improvement: higher TPR (non-robust misses signal, masking) vs. lower FPR (non-robust adds false variables, swamping)
+    - Link to DDC quality: correlate selection success with DDC recall/precision
+    - Cost of robustness: loss on clean data and the runtime overhead
+  - Real-data check (optional): a data set with known contamination to confirm the findings
+- Implementation details (R version, packages, scripts)
+- Results presentation (tables, plots, per-scenario summaries)
+- Interpretation of results and sensitivity to contamination
+- Limitations of the simulation setup

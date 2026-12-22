@@ -10,11 +10,11 @@ Ti_matrix <- matrix(as.numeric(ddc_res$Ti), ncol = 1)
 residual_color_limit <- max(abs(ddc_residuals), na.rm = TRUE)
 Ti_color_limit <- max(abs(Ti_matrix), na.rm = TRUE)
 
-image_dir <- "src/robust/images"
+image_dir <- "src/out"
 if (!dir.exists(image_dir)) {
     dir.create(image_dir, recursive = TRUE)
 }
-output_file <- "src/robust/images/ddc_plot_residuals_ti.png"
+output_file <- "src/out/ddc_plot_residuals_ti.png"
 
 png(
     filename = output_file,

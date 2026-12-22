@@ -77,6 +77,8 @@ pick_least_significant <- function(p_values, alpha = 0.05) {
 #' @param simulate Logical; whether to compute p-values by Monte Carlo simulation in gridded Chi-Squared test (default = TRUE).
 #' @param variableToPlot Character vector or list of predictor column names for which plotting should be enabled.
 #' @param alpha Significance level; predictors with p-value >= alpha are eliminated (default = 0.05).
+#' @param seed Optional integer; set once before the whole backward elimination so every Monte Carlo
+#'   p-value, and therefore the selection, is reproducible. This sets the global RNG state.
 #'
 #' @return A list containing:
 #'   \item{table}{1-row matrix of boolean selection flags per feature.}
@@ -89,8 +91,12 @@ select_variables_w_gridded_chi <- function(
     X,
     simulate = TRUE,
     variableToPlot = NULL,
-    alpha = 0.05
+    alpha = 0.05,
+    seed = NULL
 ) {
+    if (!is.null(seed)) {
+        set.seed(seed)
+    }
     if (is.list(variableToPlot)) {
         variableToPlot <- unlist(variableToPlot, use.names = FALSE)
     }

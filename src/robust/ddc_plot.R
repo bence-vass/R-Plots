@@ -18,11 +18,11 @@ if (length(ddc_res$indrows) > 0) {
 }
 shared_color_limit <- max(abs(c(X_corrupted, ddc_res$Ximp)))
 
-image_dir <- "src/robust/images"
+image_dir <- "src/out"
 if (!dir.exists(image_dir)) {
     dir.create(image_dir, recursive = TRUE)
 }
-output_file <- "src/robust/images/ddc_plot.png"
+output_file <- "src/out/ddc_plot.png"
 
 png(
     filename = output_file,

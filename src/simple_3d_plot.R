@@ -11,11 +11,11 @@ plot_data$z <- 0.6 *
     0.4 * plot_data$y +
     rnorm(sample_size, sd = 0.5)
 
-image_dir <- "src/images"
+image_dir <- "src/out"
 if (!dir.exists(image_dir)) {
     dir.create(image_dir, recursive = TRUE)
 }
-output_file <- "src/images/simple_3d_plot.png"
+output_file <- "src/out/simple_3d_plot.png"
 
 grDevices::png(
     filename = output_file,

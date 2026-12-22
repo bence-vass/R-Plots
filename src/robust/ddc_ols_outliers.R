@@ -363,11 +363,11 @@ outlier_figure <- plot_unmarked +
     plot_ddc_imputed +
     plot_layout(ncol = 3)
 
-image_dir <- "src/robust/images"
+image_dir <- "src/out"
 if (!dir.exists(image_dir)) {
     dir.create(image_dir, recursive = TRUE)
 }
-output_file <- "src/robust/images/ddc_ols_outliers.png"
+output_file <- "src/out/ddc_ols_outliers.png"
 ggsave(
     filename = output_file,
     plot = outlier_figure,

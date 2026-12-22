@@ -40,9 +40,8 @@ Rscript src/robust/ddc_plot.R
 Rscript src/robust/ddc_ols_outliers.R
 ```
 
-The scripts save PNGs under `src/sdr/images/` or `src/robust/images/` and
-print the output path when finished. The 3D scatter example writes to
-`src/images/`.
+The scripts save PNGs under `src/out/` and print the output path when
+finished.
 
 ## Plot examples
 

@@ -111,11 +111,11 @@ p_rows <- plot_heatmap(
     )
 
 # 5. Combine side-by-side and save
-image_dir <- "src/robust/images"
+image_dir <- "src/out"
 if (!dir.exists(image_dir)) {
     dir.create(image_dir, recursive = TRUE)
 }
-output_file <- "src/robust/images/contamination.png"
+output_file <- "src/out/contamination.png"
 
 p_combined <- p_cells + p_rows
 ggsave(

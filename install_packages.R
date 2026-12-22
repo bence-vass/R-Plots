@@ -10,6 +10,7 @@ packages <- c(
     "tikzDevice",
     "pdftools",
     "this.path",
+    "testthat",
     # VS Code R extension
     "jsonlite",
     "rmarkdown",

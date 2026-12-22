@@ -28,11 +28,11 @@ structural_fit <- lm(y_structural ~ x_structural)
 x_limits <- c(min(x_clean) - 0.5, max(marginal_x) + 1.5)
 y_limits <- c(min(y_clean) - 1, max(y_clean) + 1)
 
-image_dir <- "src/robust/images"
+image_dir <- "src/out"
 if (!dir.exists(image_dir)) {
     dir.create(image_dir, recursive = TRUE)
 }
-output_file <- "src/robust/images/ols_outliers.png"
+output_file <- "src/out/ols_outliers.png"
 
 add_marginal_boundaries <- function() {
     # The rectangle marks the clean observations' marginal X and Y ranges.

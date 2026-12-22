@@ -75,11 +75,11 @@ draw_sdr_scatter_plot <- function(geometry = c("plane", "cube"), main_title) {
     invisible(plot_3d)
 }
 
-image_dir <- "src/sdr/images"
+image_dir <- "src/out"
 if (!dir.exists(image_dir)) {
     dir.create(image_dir, recursive = TRUE)
 }
-output_file <- "src/sdr/images/sdr_vs_var_sel.png"
+output_file <- "src/out/sdr_vs_var_sel.png"
 
 png(
     filename = output_file,

@@ -5,7 +5,8 @@ data <- generate_gridded_chi_data()
 seed <- 1
 
 # Everything printed below goes to the console and to this text file.
-output_file <- "src/sdr/p_values_example.txt"
+dir.create("src/out", recursive = TRUE, showWarnings = FALSE)
+output_file <- "src/out/p_values_example.txt"
 sink(output_file, split = TRUE)
 on_error_close_sink <- options(error = function() {
     while (sink.number() > 0) {

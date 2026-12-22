@@ -1,9 +1,10 @@
+library(latex2exp)
 source("src/theme.R")
 source("src/sdr/utils.R")
 source("src/sdr/data_gen.R")
-source("plot_generators_base/plot_predictor_plane.R")
-source("plot_generators_base/plot_response_vs_A.R")
-source("plot_generators_base/plot_response_vs_A_orthogonal.R")
+source("src/sdr/plot_generators/plot_predictor_plane.R")
+source("src/sdr/plot_generators/plot_response_vs_A.R")
+source("src/sdr/plot_generators/plot_response_vs_A_orthogonal.R")
 
 points_data <- generate_sdr_data(sample_size = 30)
 points_data$A <- (points_data$x1 + points_data$x2) / sqrt(2)
@@ -37,11 +38,11 @@ plot_limits <- list(
     A_orthogonal = a_orthogonal_limits
 )
 
-image_dir <- "src/sdr/images"
+image_dir <- "src/out"
 if (!dir.exists(image_dir)) {
     dir.create(image_dir, recursive = TRUE)
 }
-output_file <- "src/sdr/images/sdr_3plot.png"
+output_file <- "src/out/sdr_3plot.png"
 
 png(
     filename = output_file,

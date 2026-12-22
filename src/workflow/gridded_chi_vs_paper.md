@@ -23,11 +23,15 @@ Source paper: Li, Cook & Nachtsheim (2005), JRSS-B 67(2), 285-299, "Model-free v
 - Factor/character inputs are not binned; their levels are used directly.
 - `bin_variable` errors on zero-variance continuous input.
 - Returns `NA` if no valid test ran.
+- `warning()`s (emitted regardless of `verbose`) for: empty rows/columns removed, a table below 2x2 skipped, a NaN p-value ending the loop, observations with NA excluded, and fewer than K-1 valid p-values. NaN arises from a zero expected count (empty row/column kept when `acceptSparseFlag = FALSE`) or non-finite input.
 - `verbose` prints Reject/Accept at 0.05 and per-k p-values, with `(!)` marking warning-triggered ones.
 - Optional plotting (`plotFlag`) of the contingency table.
 
 ## Concerns
-- Lower quartile is taken over the kept p-values only, not all K-1. Skips or an early exit change the quartile.
+- Lower quartile is taken over the kept p-values only, not all K-1. Skips or an early exit change the quartile. A warning is now raised when this happens.
+- Untestable predictors (`NA` p-value) are never eliminated in `select_variables_w_gridded_chi`.
+- `simulate = TRUE` gives random p-values unless `seed` is passed (to `gridded_chi_squared` or `select_variables_w_gridded_chi`), which calls `set.seed` once at the start.
+- `Inf` in the data is rejected by `bin_variable` with a clear error. A predictor column named `target` is handled by `get_ols_res`.
 - Early exit means later k are never tested.
 - Min-max equal-width bins with outliers give many empty cells, and sparse-row removal then changes the table shape.
 - This file does NOT do the OLS residual step. The caller must pass e_y|2 and e_1|2 as `u` and `v`.

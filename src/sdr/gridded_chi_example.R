@@ -44,11 +44,11 @@ if (sys.nframe() == 0) {
         points(u, v, pch = 16, col = "gray20")
     }
 
-    image_dir <- "src/sdr/images"
+    image_dir <- "src/out"
     if (!dir.exists(image_dir)) {
         dir.create(image_dir, recursive = TRUE)
     }
-    output_file <- "src/sdr/images/gridded_chi_example.png"
+    output_file <- "src/out/gridded_chi_example.png"
 
     png(
         filename = output_file,
